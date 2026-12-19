@@ -1,0 +1,13 @@
+{
+  "clients": [
+    {
+      "id": "example",
+      "name": "Example app",
+      "type": "public",
+      "redirectUris": ["http://localhost:8080/debug/callback"],
+      "postLogoutRedirectUris": ["http://localhost:8080/"]
+    }
+  ],
+  "resources": [],
+  "tailnetNodes": {}
+}

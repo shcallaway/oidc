@@ -1,0 +1,36 @@
+# Local demo only; do not publish this port or forward it through a proxy.
+services:
+  postgres:
+    image: postgres:17.10-alpine@sha256:742f40ea20b9ff2ff31db5458d127452988a2164df9e17441e191f3b72252193
+    environment:
+      POSTGRES_USER: oidc
+      POSTGRES_DB: oidc
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?Generate a local Postgres password}
+    healthcheck:
+      test: [CMD-SHELL, pg_isready -U oidc -d oidc]
+      interval: 2s
+      timeout: 3s
+      retries: 20
+    volumes:
+      - postgres-data:/var/lib/postgresql/data
+  api:
+    build: .
+    depends_on:
+      postgres:
+        condition: service_healthy
+    environment:
+      PUBLIC_URL: http://localhost:8080
+      DATABASE_URL: postgres://oidc:${POSTGRES_PASSWORD:?Generate a local Postgres password}@postgres:5432/oidc
+      BETTER_AUTH_SECRET: ${BETTER_AUTH_SECRET:?Generate a local auth secret}
+      AUTH_ALLOWED_EMAILS: owner@example.com
+      AUTH_CLIENTS_JSON: ${AUTH_CLIENTS_JSON:?Load clients.example.json}
+      EMAIL_TRANSPORT: console
+    ports:
+      - "127.0.0.1:8080:8080"
+    healthcheck:
+      test: [CMD, bun, -e, "if (!(await fetch('http://127.0.0.1:8080/health')).ok) process.exit(1)"]
+      interval: 2s
+      timeout: 3s
+      retries: 20
+volumes:
+  postgres-data:

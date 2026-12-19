@@ -1,0 +1,38 @@
+{
+  "name": "oidc",
+  "private": true,
+  "type": "module",
+  "description": "A self-hosted OpenID Connect provider for first-party apps.",
+  "scripts": {
+    "start": "bun src/server.ts",
+    "dev": "bun --watch src/server.ts",
+    "typecheck": "tsc --noEmit",
+    "build:ui": "bun scripts/build-ui.ts",
+    "check:ui": "bun scripts/build-ui.ts --check",
+    "check:gui": "gui-check --ratchet",
+    "build": "bun run build:ui"
+  },
+  "dependencies": {
+    "@better-auth/oauth-provider": "1.7.30",
+    "@opentelemetry/api": "^1.10.0",
+    "@opentelemetry/api-logs": "^0.223.2",
+    "@opentelemetry/context-async-hooks": "^3.1.2",
+    "@opentelemetry/core": "^3.1.2",
+    "@opentelemetry/exporter-logs-otlp-proto": "^0.302.0",
+    "@opentelemetry/exporter-metrics-otlp-proto": "^0.302.0",
+    "@opentelemetry/exporter-trace-otlp-proto": "^0.302.0",
+    "@opentelemetry/resources": "^3.1.2",
+    "@opentelemetry/sdk-logs": "^3.1.2",
+    "@opentelemetry/sdk-metrics": "^3.1.2",
+    "@opentelemetry/sdk-trace": "^3.1.2",
+    "better-auth": "1.7.30",
+    "hono": "^5.0.2",
+    "pg": "^8.23.1"
+  },
+  "devDependencies": {
+    "@shcallaway/gui": "https://github.com/shcallaway/gui/releases/download/v2.4.0/shcallaway-gui-2.4.0.tgz",
+    "@types/bun": "latest",
+    "@types/pg": "^8.15.0",
+    "typescript": "^7.0.2"
+  }
+}

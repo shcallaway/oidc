@@ -1,0 +1,29 @@
+name: CI
+on:
+  push:
+    branches: [main]
+  pull_request:
+permissions:
+  contents: read
+jobs:
+  # No unit tests: the repo owner forbids them.
+  typecheck:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
+        with:
+          bun-version: 1.4.4
+      # @shcallaway/gui is a devDependency (build-time only; the Docker image installs --production).
+      - run: bun install --frozen-lockfile
+      - run: bun audit --audit-level=high
+      - run: bun run typecheck
+      # public/gui.css, fonts, favicon and src/email-theme.generated.ts come from @shcallaway/gui: fail when stale.
+      - run: bun run check:ui
+      # gui-check --ratchet: fails when a count grows above the baseline.
+      - run: bunx gui-check --ratchet
+  docker:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - run: docker build -t oidc:ci .
