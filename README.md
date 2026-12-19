@@ -42,6 +42,7 @@ Copy [`.env.example`](.env.example) for a non-demo deployment. Configuration is 
 | `AUTH_LEGACY_ORIGIN` | Optional former HTTPS origin. `/` and `/sign-in` redirect without their query; discovery, JWKS and OAuth endpoints return `410` on the former host. Configure clients with `PUBLIC_URL`, never the legacy origin. |
 | `DATABASE_URL`, `BETTER_AUTH_SECRET` | Required Postgres URL and a persistent server secret of at least 32 characters. Generate the secret with `openssl rand -hex 32`. |
 | `AUTH_CLIENTS_JSON` | Required JSON object. See [`clients.example.json`](clients.example.json) and the [registry guide](docs/integration.md#register-an-app). |
+| `AUTH_CLIENTS_EXTRA_JSON` | Optional JSON object containing only `clients`, an array of additional entries with the same schema as the primary registry. |
 | `AUTH_ALLOWED_EMAILS` | Required comma-separated list of global email addresses. Use one if you want a single primary account. |
 | `AUTH_TAILNET_SUFFIX` | Required when the registry has tailnet nodes. Comma-separated DNS suffixes to mirror callbacks onto. |
 | `CLIENT_SECRET_<ID>` | Required per confidential client; uppercase with hyphens replaced by underscores. Set the same value on the client. |
@@ -50,6 +51,19 @@ Copy [`.env.example`](.env.example) for a non-demo deployment. Configuration is 
 | `RESEND_API_KEY`, `AUTH_EMAIL_FROM` | Optional email delivery with a verified sender. Configure at least one sign-in method. |
 | `JWKS_ROTATION_DAYS`, `STEP_UP_MAX_AGE_SECONDS`, `MAGIC_LINK_MAX_PER_EMAIL` | Defaults: 90 days, 600 seconds, 3 sends per 10 minutes. |
 | `OTEL_EXPORTER_OTLP_ENDPOINT`, `MCPKIT_OTEL_PROPAGATE_HOSTS` | Optional Docker telemetry and explicit comma-separated destination hosts/suffixes for trace propagation. |
+
+Use `AUTH_CLIENTS_EXTRA_JSON` to add clients without replacing `AUTH_CLIENTS_JSON`.
+For example:
+
+```json
+{"clients":[{"id":"example-app","name":"Example App","type":"confidential","redirectUris":["https://app.example.com/auth/callback"]}]}
+```
+
+Set `CLIENT_SECRET_EXAMPLE_APP` separately for this confidential client. Resources
+and tailnet mappings still come from the primary registry. Duplicate client IDs
+(within or across registries) and invalid entries prevent startup. Leave the
+variable unset or use `{"clients":[]}` when there are no additional clients.
+Removing an additional client and restarting disables it without deleting it.
 
 ## Development
 

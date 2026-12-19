@@ -21,25 +21,40 @@ function fields(value: unknown, path: string, shape: Record<string, [string, boo
 
 const dnsLabel = /^[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?$/;
 
-export function loadRegistry(env: Record<string, string | undefined>) {
-  let raw: unknown;
+function parseRegistry(raw: string, source: string, allowedKeys: readonly string[]) {
+  let parsed: unknown;
   try {
-    raw = JSON.parse(env.AUTH_CLIENTS_JSON ?? "");
+    parsed = JSON.parse(raw);
   } catch {
-    throw new Error("AUTH_CLIENTS_JSON must contain a JSON object");
+    throw new Error(`${source} must contain a JSON object`);
   }
-  const config = object(raw, "AUTH_CLIENTS_JSON");
-  if (Object.keys(config).some((key) => !["clients", "resources", "tailnetNodes"].includes(key))) {
-    throw new Error("AUTH_CLIENTS_JSON has an unknown top-level field");
+  const config = object(parsed, source);
+  if (Object.keys(config).some((key) => !allowedKeys.includes(key))) {
+    throw new Error(`${source} has an unknown top-level field`);
   }
-  if (!Array.isArray(config.clients) || config.clients.length === 0) throw new Error("AUTH_CLIENTS_JSON.clients must be a nonempty array");
-  if (config.resources !== undefined && !Array.isArray(config.resources)) throw new Error("AUTH_CLIENTS_JSON.resources must be an array");
-  const clients = config.clients.map((row, i) => fields(row, `clients[${i}]`, {
+  return config;
+}
+
+function parseClients(value: unknown, source: string, requireNonempty = false): ClientConfig[] {
+  if (!Array.isArray(value) || (requireNonempty && value.length === 0)) {
+    throw new Error(`${source}.clients must be ${requireNonempty ? "a nonempty" : "an"} array`);
+  }
+  return value.map((row, i) => fields(row, `${source}.clients[${i}]`, {
     id: ["string"], name: ["string"], type: ["string"], redirectUris: ["strings"],
     postLogoutRedirectUris: ["strings", true], allowedEmails: ["strings", true],
     extraAllowedEmails: ["strings", true], scopes: ["strings", true], resources: ["strings", true],
     enabled: ["boolean", true], notes: ["string", true],
   }) as unknown as ClientConfig);
+}
+
+export function loadRegistry(env: Record<string, string | undefined>) {
+  const config = parseRegistry(env.AUTH_CLIENTS_JSON ?? "", "AUTH_CLIENTS_JSON", ["clients", "resources", "tailnetNodes"]);
+  const clients = parseClients(config.clients, "AUTH_CLIENTS_JSON", true);
+  if (env.AUTH_CLIENTS_EXTRA_JSON !== undefined) {
+    const extra = parseRegistry(env.AUTH_CLIENTS_EXTRA_JSON, "AUTH_CLIENTS_EXTRA_JSON", ["clients"]);
+    clients.push(...parseClients(extra.clients, "AUTH_CLIENTS_EXTRA_JSON"));
+  }
+  if (config.resources !== undefined && !Array.isArray(config.resources)) throw new Error("AUTH_CLIENTS_JSON.resources must be an array");
   const resources = (config.resources ?? []).map((row, i) => fields(row, `resources[${i}]`, {
     identifier: ["string"], name: ["string"], accessTokenTtl: ["number"], notes: ["string", true],
   }) as unknown as ResourceConfig);
