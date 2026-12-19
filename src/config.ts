@@ -2,6 +2,7 @@ import { loadRegistry } from "./registry";
 
 export interface Config {
   publicUrl: string;
+  legacyOrigin: string | null;
   brand: { name: string; host: string; signInHint: string };
   registry: ReturnType<typeof loadRegistry>;
   databaseUrl: string;
@@ -33,6 +34,13 @@ export function loadConfig(env: Record<string, string | undefined> = process.env
   if (!issuer || issuer.origin !== publicUrl || (issuer.protocol !== "https:" && !(issuer.protocol === "http:" && ["localhost", "127.0.0.1", "[::1]"].includes(issuer.hostname)))) {
     throw new Error("PUBLIC_URL must be a canonical HTTPS origin (HTTP permitted on loopback)");
   }
+  const legacyOrigin = (env.AUTH_LEGACY_ORIGIN ?? "").trim().replace(/\/+$/, "");
+  if (legacyOrigin) {
+    const legacy = URL.parse(legacyOrigin);
+    if (!legacy || legacy.protocol !== "https:" || legacy.origin !== legacyOrigin || legacy.host === issuer.host) {
+      throw new Error("AUTH_LEGACY_ORIGIN must be a different canonical HTTPS origin");
+    }
+  }
   const name = env.AUTH_BRAND?.trim() || "Sign in";
   const databaseUrl = env.DATABASE_URL ?? "";
   if (!databaseUrl) throw new Error("DATABASE_URL is required");
@@ -54,6 +62,7 @@ export function loadConfig(env: Record<string, string | undefined> = process.env
         : "disabled";
   return {
     publicUrl,
+    legacyOrigin: legacyOrigin || null,
     brand: { name, host: issuer.host, signInHint: env.AUTH_SIGN_IN_HINT?.trim() || "Use an allowed account." },
     registry: loadRegistry(env),
     databaseUrl,

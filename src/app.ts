@@ -141,6 +141,20 @@ function buildApp(d: {
     );
   });
 
+  if (config.legacyOrigin) {
+    const legacyHost = new URL(config.legacyOrigin).host;
+    app.use("*", async (c, next) => {
+      const url = new URL(c.req.url);
+      if (url.host !== legacyHost || url.pathname === "/robots.txt") return next();
+      c.header("Cache-Control", "no-store");
+      if ((c.req.method === "GET" || c.req.method === "HEAD") && (url.pathname === "/" || url.pathname === "/sign-in")) {
+        // Move bookmarks, not in-flight OAuth requests, cookies or callback parameters.
+        return c.redirect(`${config.publicUrl}${url.pathname}`, 302);
+      }
+      return c.text("This sign-in address has moved. Start sign-in again from your app.", 410);
+    });
+  }
+
   app.get("/assets/:file", (c) => {
     const a = assets[c.req.param("file")];
     if (!a) return c.notFound();
