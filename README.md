@@ -38,7 +38,8 @@ Copy [`.env.example`](.env.example) for a non-demo deployment. Configuration is 
 
 | Variable | Purpose |
 | --- | --- |
-| `PUBLIC_URL` | Required canonical HTTPS issuer origin; loopback HTTP is allowed for development. |
+| `PUBLIC_URL` | Required canonical HTTPS issuer origin; loopback HTTP is allowed for development. The Sign in with Sherwood deployment uses `https://oidc.sherwoodcallaway.com`. For self-hosted instances, use your own origin. |
+| `AUTH_LEGACY_ORIGIN` | Optional former HTTPS origin. `/` and `/sign-in` redirect without their query; discovery, JWKS and OAuth endpoints return `410` on the former host. Configure clients with `PUBLIC_URL`, never the legacy origin. |
 | `DATABASE_URL`, `BETTER_AUTH_SECRET` | Required Postgres URL and a persistent server secret of at least 32 characters. Generate the secret with `openssl rand -hex 32`. |
 | `AUTH_CLIENTS_JSON` | Required JSON object. See [`clients.example.json`](clients.example.json) and the [registry guide](docs/integration.md#register-an-app). |
 | `AUTH_ALLOWED_EMAILS` | Required comma-separated list of global email addresses. Use one if you want a single primary account. |
