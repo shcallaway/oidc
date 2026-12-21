@@ -22,7 +22,7 @@
         "pg": "^8.23.1",
       },
       "devDependencies": {
-        "@shcallaway/gui": "https://github.com/shcallaway/gui/releases/download/v4.0.0-next.5/shcallaway-gui-4.0.0-next.5.tgz",
+        "@shcallaway/gui": "https://github.com/shcallaway/gui/releases/download/v4.0.0-next.6/shcallaway-gui-4.0.0-next.6.tgz",
         "@types/bun": "latest",
         "@types/pg": "^8.15.0",
         "typescript": "^7.0.2",
@@ -158,7 +158,7 @@
 
     "@radix-ui/rect": ["@radix-ui/rect@1.1.3", "", {}, "sha512-JtyZR+mqgBibTo8xea3B6ZRmzZiM/YeVBtUkas6zMuXjAlfIFIW2FgqeM9eLyvEaYX66vr6DJMK+4U6LV0KhNw=="],
 
-    "@shcallaway/gui": ["@shcallaway/gui@https://github.com/shcallaway/gui/releases/download/v4.0.0-next.5/shcallaway-gui-4.0.0-next.5.tgz", { "dependencies": { "@radix-ui/react-checkbox": "^1.3.11", "@radix-ui/react-dialog": "^1.1.23", "@radix-ui/react-dropdown-menu": "^2.1.24", "@radix-ui/react-slot": "^1.3.3", "@radix-ui/react-tabs": "^1.1.13", "@radix-ui/react-toggle-group": "^1.1.19", "@radix-ui/react-tooltip": "^1.4.1", "class-variance-authority": "^0.7.1", "clsx": "^2.1.1", "lucide-react": "^1.33.0", "tailwind-merge": "^3.6.0" }, "peerDependencies": { "react": "^18.0.0 || ^19.0.0", "react-dom": "^18.0.0 || ^19.0.0", "tailwindcss": "^4.0.0" }, "bin": { "gui-check": "./dist/check.mjs", "gui-codemod": "./dist/codemod.mjs", "gui-check-layout": "./dist/check-layout.mjs" } }, "sha512-Q0X1EcqshSWw0wgmCAZGahf8xYFRl3BxFeKkfPse6IrvAw0OZwEHcYJB+Uza9TodMRzNHmg9W0Qa25Lt5v3T3g=="],
+    "@shcallaway/gui": ["@shcallaway/gui@https://github.com/shcallaway/gui/releases/download/v4.0.0-next.6/shcallaway-gui-4.0.0-next.6.tgz", { "dependencies": { "@radix-ui/react-checkbox": "^1.3.11", "@radix-ui/react-dialog": "^1.1.23", "@radix-ui/react-dropdown-menu": "^2.1.24", "@radix-ui/react-slot": "^1.3.3", "@radix-ui/react-tabs": "^1.1.13", "@radix-ui/react-toggle-group": "^1.1.19", "@radix-ui/react-tooltip": "^1.4.1", "class-variance-authority": "^0.7.1", "clsx": "^2.1.1", "lucide-react": "^1.33.0", "tailwind-merge": "^3.6.0" }, "peerDependencies": { "react": "^18.0.0 || ^19.0.0", "react-dom": "^18.0.0 || ^19.0.0", "tailwindcss": "^4.0.0" }, "bin": { "gui-check": "./dist/check.mjs", "gui-codemod": "./dist/codemod.mjs", "gui-check-layout": "./dist/check-layout.mjs" } }, "sha512-f27aXu15kGkH/x3VoLaa20YtUIzQIbYWg7JsQ5mdSD0DSEFYBAOS1pOFN7kdKxb8sOhJIkH0NX1fDnhIyNgQvg=="],
 
     "@standard-schema/spec": ["@standard-schema/spec@1.1.0", "", {}, "sha512-l2aFy5jALhniG5HgqrD6jXLi/rUWrKvqN/qJx6yoJsgKhblVd+iqqU4RCXavm/jPityDo5TCvKMnpjKnOriy0w=="],
 
