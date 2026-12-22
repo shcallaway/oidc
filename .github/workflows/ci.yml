@@ -8,7 +8,7 @@ permissions:
 jobs:
   # No unit tests: the repo owner forbids them.
   checks:
-    uses: shcallaway/lint/.github/workflows/checks.yml@54e7efb71810055a6916d4199e0517a7e1584f0b # v0.2.0
+    uses: shcallaway/lint/.github/workflows/checks.yml@f18089ffa601239e82fe711814f6d61ea1ab62b3 # v0.3.1
     with: { runtime: bun }
     permissions: { contents: read }
   # Everything checks.yml does not cover: dependency audit and generated-asset freshness.
