@@ -61,8 +61,7 @@ function parseLegacyOrigin(env: Env, issuer: URL): string | null {
   if (legacyOrigin === "") return null;
   const legacy = URL.parse(legacyOrigin);
   if (
-    !legacy ||
-    legacy.protocol !== "https:" ||
+    legacy?.protocol !== "https:" ||
     legacy.origin !== legacyOrigin ||
     legacy.host === issuer.host
   ) {

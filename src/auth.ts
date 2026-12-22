@@ -50,7 +50,7 @@ function clientIdFromCallback(url: string): string | null {
   try {
     const u = new URL(url);
     const cb = u.searchParams.get("callbackURL");
-    if (!cb) return null;
+    if (cb === null || cb === "") return null;
     return new URL(cb, "http://x").searchParams.get("client_id");
   } catch {
     return null;
@@ -101,7 +101,7 @@ function makeHelpers(deps: AuthDeps): Helpers {
     accountEmail: string | null,
     headers: Headers | undefined,
   ) => {
-    const ip = headers ? requestIp(headers) : null;
+    const ip = headers === undefined ? null : requestIp(headers);
     let notified = false;
     try {
       const to = (
@@ -110,7 +110,7 @@ function makeHelpers(deps: AuthDeps): Helpers {
           [userId],
         )
       ).rows[0]?.email;
-      if (to && deps.email)
+      if (to !== undefined && to !== "" && deps.email !== null)
         notified = (
           await deps.email.send(
             accountChangeEmail(config.brand.name, to, {
@@ -121,7 +121,12 @@ function makeHelpers(deps: AuthDeps): Helpers {
             }),
           )
         ).ok;
-    } catch {}
+    } catch (err) {
+      console.error(
+        "account change notice failed",
+        err instanceof Error ? err.message : err,
+      );
+    }
     await audit({
       event: kind === "linked" ? "account_linked" : "account_unlinked",
       email: accountEmail,
@@ -132,16 +137,18 @@ function makeHelpers(deps: AuthDeps): Helpers {
     });
   };
   const clientName = (id: string | null) =>
-    id ? (clients.find((c) => c.id === id)?.name ?? null) : null;
+    id === null || id === ""
+      ? null
+      : (clients.find((c) => c.id === id)?.name ?? null);
   return { isAllowed, isGlobal, googleEmail, notifyAccountChange, clientName };
 }
 
 /** Enforce the per-client allowlist (stored in client metadata) at token issuance. */
 const enforceClientAllowlist = (
   user: { email?: string | null } | null | undefined,
-  metadata?: Record<string, any>,
+  metadata?: Record<string, unknown>,
 ) => {
-  if (!user) return;
+  if (user === null || user === undefined) return;
   const list: unknown = metadata?.allowedEmails;
   if (!Array.isArray(list)) return; // unmanaged client (none exist: DCR is off)
   if (
@@ -214,7 +221,7 @@ function providerPlugins(config: Config): BetterAuthPlugin[] {
         const claims: Record<string, unknown> = {};
         if (scopes.includes("email")) {
           claims.email = user.email;
-          claims.email_verified = Boolean(user.emailVerified);
+          claims.email_verified = user.emailVerified === true;
         }
         if (scopes.includes("profile")) {
           if (user.name) claims.name = user.name;
@@ -245,7 +252,6 @@ function magicLinkPlugin(deps: AuthDeps, h: Helpers, sender: EmailSender) {
   const MAX_SENDS = Number(config.env.MAGIC_LINK_MAX_PER_EMAIL ?? 3) || 3;
   return magicLink({
     expiresIn: 600,
-    allowedAttempts: 1,
     storeToken: "hashed",
     sendMagicLink: async ({ email, url }, ctx) => {
       const headers = ctx?.request?.headers ?? new Headers();
@@ -337,6 +343,12 @@ function googleProfileFields(profile: unknown): {
         : undefined,
   };
 }
+
+const stringOrNull = (v: unknown) => (typeof v === "string" ? v : null);
+
+/** The `email` column of an account row (an additional field, so not on better-auth's type). */
+const emailField = (row: object) =>
+  "email" in row ? stringOrNull(row.email) : null;
 
 /** Lower-cased and trimmed, or null for a missing or empty address. */
 const normalizeOptionalEmail = (email: string | null | undefined) =>
@@ -445,26 +457,28 @@ function databaseHooks(
       // asks for it (the 1.7.x `overrideUserInfoOnSignIn` would, on every Google sign-in).
       // `emailVerified` may only go to true, never back.
       update: {
-        before: async (data: Record<string, any>) => {
+        before: (data) => {
           // better-auth merges a hook's returned data over the update instead of replacing it, so a
           // field can only be dropped by deleting it from the object it is about to write.
           delete data.email;
           if (data.emailVerified !== true) delete data.emailVerified;
-          return { data: {} };
+          return Promise.resolve({ data: {} });
         },
       },
     },
     account: {
       create: {
-        before: async (account: Record<string, any>) => {
+        before: (account) => {
           const email =
             account.providerId === "google"
               ? idTokenEmail(account.idToken)
               : null;
-          return { data: email ? { ...account, email } : account };
+          return Promise.resolve({
+            data: email === null ? account : { ...account, email },
+          });
         },
         // A second row on a user is a link (the first row is the sign-up itself).
-        after: async (account: Record<string, any>, ctx) => {
+        after: async (account, ctx) => {
           if (account.providerId !== "google") return;
           const { rows } = await pool.query<{ n: string }>(
             `SELECT count(*) AS n FROM "account" WHERE "userId" = $1`,
@@ -474,19 +488,21 @@ function databaseHooks(
           await notifyAccountChange(
             account.userId,
             "linked",
-            (account.email as string | null) ?? idTokenEmail(account.idToken),
+            emailField(account) ?? idTokenEmail(account.idToken),
             ctx?.request?.headers,
           );
         },
       },
       update: {
-        before: async (data: Record<string, any>) => {
+        before: (data) => {
           const email = idTokenEmail(data.idToken);
-          return { data: email ? { ...data, email } : data };
+          return Promise.resolve({
+            data: email === null ? data : { ...data, email },
+          });
         },
       },
       delete: {
-        before: async (account: Record<string, any>, ctx) => {
+        before: async (account, ctx) => {
           await pool.query(
             `INSERT INTO account_unlink_journal (account_row_id, user_id, provider_id, account_id, email, account_created_at, ip) VALUES ($1,$2,$3,$4,$5,$6,$7)`,
             [
@@ -500,11 +516,11 @@ function databaseHooks(
             ],
           );
         },
-        after: async (account: Record<string, any>, ctx) => {
+        after: async (account, ctx) => {
           await notifyAccountChange(
             account.userId,
             "unlinked",
-            (account.email as string | null) ?? null,
+            stringOrNull(account.email),
             ctx?.request?.headers,
           );
         },
@@ -534,11 +550,9 @@ function databaseHooks(
             ? await ctx.context.internalAdapter.findUserById(session.userId)
             : null;
           const path = ctx?.path ?? "";
-          const method = path.includes("magic-link")
-            ? "magic_link"
-            : path.includes("callback")
-              ? "google"
-              : path;
+          let method = path;
+          if (path.includes("magic-link")) method = "magic_link";
+          else if (path.includes("callback")) method = "google";
           await audit({
             event: "sign_in",
             email: user?.email ?? null,
