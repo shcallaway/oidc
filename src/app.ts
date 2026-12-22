@@ -173,8 +173,8 @@ function buildApp(d: {
     if (type)
       assets[file] = { body: readFileSync(join(PUBLIC_DIR, file)), type };
   }
-  const googleEnabled = !!config.google;
-  const emailEnabled = !!d.email;
+  const googleEnabled = Boolean(config.google);
+  const emailEnabled = Boolean(d.email);
 
   app.use("*", async (c, next) => {
     await next();

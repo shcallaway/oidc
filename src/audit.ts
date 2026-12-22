@@ -86,7 +86,7 @@ export function createAudit(pool: Pool) {
         audit: e.event,
         email: e.email ?? undefined,
         client: e.clientId ?? undefined,
-        ...(e.detail ?? {}),
+        ...e.detail,
       }),
     );
   };

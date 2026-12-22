@@ -200,7 +200,7 @@ export function createAuth(deps: AuthDeps) {
         const claims: Record<string, unknown> = {};
         if (scopes.includes("email")) {
           claims.email = user.email;
-          claims.email_verified = !!user.emailVerified;
+          claims.email_verified = Boolean(user.emailVerified);
         }
         if (scopes.includes("profile")) {
           if (user.name) claims.name = user.name;
@@ -378,7 +378,7 @@ export function createAuth(deps: AuthDeps) {
           user.id ?? "",
         );
         const same =
-          !!target &&
+          Boolean(target) &&
           normalizeEmail(user.email ?? "") === normalizeEmail(target.email);
         if (
           target &&
