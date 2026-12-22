@@ -1,5 +1,7 @@
 import { isIP } from "node:net";
 
+import { hasText } from "./text";
+
 /**
  * The one place that derives the caller's IP (rate limiting, sessions, audit log).
  *
@@ -11,7 +13,7 @@ import { isIP } from "node:net";
  */
 export function clientIp(headers: Headers): string | null {
   const real = headers.get("x-real-ip")?.trim();
-  if (real) return isIP(real) ? real : null;
+  if (hasText(real)) return isIP(real) ? real : null;
   const last = (headers.get("x-forwarded-for") ?? "")
     .split(",")
     .map((hop) => hop.trim())
@@ -30,7 +32,7 @@ export function withTrustedClientIp(req: Request): Request {
   const headers = new Headers(req.headers);
   headers.delete(CLIENT_IP_HEADER);
   const ip = clientIp(req.headers);
-  if (ip) headers.set(CLIENT_IP_HEADER, ip);
+  if (hasText(ip)) headers.set(CLIENT_IP_HEADER, ip);
   // Not `new Request(req, { headers })`: Bun keeps the original headers when the
   // replacement Headers object is empty, which would let a spoofed value through.
   const hasBody = req.method !== "GET" && req.method !== "HEAD";

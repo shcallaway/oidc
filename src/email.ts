@@ -1,4 +1,5 @@
 import { emailTheme as t } from "./email-theme.generated";
+import { hasText } from "./text";
 
 export interface OutgoingEmail {
   to: string;
@@ -94,7 +95,7 @@ export function magicLinkEmail(
   url: string,
   appName: string | null,
 ): OutgoingEmail {
-  const target = appName ? ` to ${appName}` : "";
+  const target = hasText(appName) ? ` to ${appName}` : "";
   return {
     to,
     subject: `Your sign-in link${target}`,
@@ -119,7 +120,7 @@ export function accountChangeEmail(
     ip: string | null;
   },
 ): OutgoingEmail {
-  const who = change.accountEmail
+  const who = hasText(change.accountEmail)
     ? `Google account ${change.accountEmail}`
     : "A Google account";
   const subject =
@@ -130,7 +131,7 @@ export function accountChangeEmail(
     .toISOString()
     .replace("T", " ")
     .replace(/\.\d+Z$/, " UTC");
-  const details = `Time: ${when}${change.ip ? `\nIP: ${change.ip}` : ""}`;
+  const details = `Time: ${when}${hasText(change.ip) ? `\nIP: ${change.ip}` : ""}`;
   return {
     to,
     subject,

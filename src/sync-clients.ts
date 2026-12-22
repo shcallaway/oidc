@@ -35,7 +35,7 @@ export async function syncClients(
     if (c.type === "confidential") {
       const envName = secretEnvName(c.id);
       const secret = env[envName];
-      if (!secret || secret.length < 32) {
+      if (secret === undefined || secret.length < 32) {
         result.warnings.push(
           `${c.id}: ${envName} missing or shorter than 32 chars; client disabled`,
         );
@@ -71,7 +71,7 @@ export async function syncClients(
       model: "oauthClient",
       where: [{ field: "clientId", value: c.id }],
     });
-    if (existing) {
+    if (existing !== null) {
       await adapter.update({
         model: "oauthClient",
         where: [{ field: "clientId", value: c.id }],
@@ -102,7 +102,7 @@ export async function syncClients(
       model: "oauthResource",
       where: [{ field: "identifier", value: r.identifier }],
     });
-    if (existing) {
+    if (existing !== null) {
       await adapter.update({
         model: "oauthResource",
         where: [{ field: "identifier", value: r.identifier }],
@@ -127,7 +127,7 @@ export async function syncClients(
   for (const row of allResources) {
     if (
       !resources.some((r) => r.identifier === row.identifier) &&
-      !row.disabled
+      row.disabled !== true
     ) {
       await adapter.update({
         model: "oauthResource",
@@ -169,7 +169,7 @@ export async function syncClients(
     model: "oauthClient",
   });
   for (const row of all) {
-    if (!ids.has(row.clientId) && !row.disabled) {
+    if (!ids.has(row.clientId) && row.disabled !== true) {
       await adapter.update({
         model: "oauthClient",
         where: [{ field: "clientId", value: row.clientId }],

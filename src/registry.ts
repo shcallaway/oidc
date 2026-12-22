@@ -181,10 +181,10 @@ export function loadRegistry(env: Record<string, string | undefined>) {
   ];
   validateClients(clients, globalAllowed, resources);
 
-  const nodes: Record<string, string[]> = Object.create(null);
-  for (const [id, labels] of Object.entries(
-    object(config.tailnetNodes ?? {}, "tailnetNodes"),
-  )) {
+  const nodes = new Map<string, string[]>();
+  const tailnetNodes = object(config.tailnetNodes ?? {}, "tailnetNodes");
+  for (const id of Object.keys(tailnetNodes)) {
+    const labels = tailnetNodes[id];
     if (
       !Array.isArray(labels) ||
       labels.length === 0 ||
@@ -196,10 +196,10 @@ export function loadRegistry(env: Record<string, string | undefined>) {
         "tailnetNodes must map client IDs to nonempty lists of DNS labels",
       );
     }
-    nodes[id] = labels;
+    nodes.set(id, labels);
   }
   const suffixes = tailnetSuffixes(env.AUTH_TAILNET_SUFFIX);
-  if (Object.keys(nodes).length > 0 && suffixes.length === 0)
+  if (nodes.size > 0 && suffixes.length === 0)
     throw new Error("AUTH_TAILNET_SUFFIX is required with tailnetNodes");
   if (
     suffixes.some(

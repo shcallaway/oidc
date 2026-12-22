@@ -344,7 +344,7 @@ function buildApp(d: {
     {};
   for (const file of readdirSync(PUBLIC_DIR)) {
     const type = ASSET_TYPES[extname(file)];
-    if (type)
+    if (type !== undefined)
       assets[file] = { body: readFileSync(join(PUBLIC_DIR, file)), type };
   }
   const googleEnabled = Boolean(config.google);

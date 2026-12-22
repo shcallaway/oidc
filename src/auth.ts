@@ -24,6 +24,7 @@ import {
 } from "./clients";
 import type { Config } from "./config";
 import { accountChangeEmail, magicLinkEmail, type EmailSender } from "./email";
+import { hasText } from "./text";
 
 export interface AuthDeps {
   config: Config;
@@ -221,11 +222,11 @@ function providerPlugins(config: Config): BetterAuthPlugin[] {
         const claims: Record<string, unknown> = {};
         if (scopes.includes("email")) {
           claims.email = user.email;
-          claims.email_verified = user.emailVerified === true;
+          claims.email_verified = user.emailVerified;
         }
         if (scopes.includes("profile")) {
           if (user.name) claims.name = user.name;
-          if (user.image) claims.picture = user.image;
+          if (hasText(user.image)) claims.picture = user.image;
         }
         return claims;
       },
@@ -511,7 +512,7 @@ function databaseHooks(
               account.providerId,
               account.accountId,
               account.email ?? null,
-              account.createdAt ?? null,
+              account.createdAt,
               ctx?.request ? requestIp(ctx.request.headers) : null,
             ],
           );

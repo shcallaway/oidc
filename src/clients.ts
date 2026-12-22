@@ -1,3 +1,5 @@
+import { hasText } from "./text";
+
 export type ClientType =
   /** Browser/native app without a secret. PKCE (S256) required. */
   | "public"
@@ -96,14 +98,14 @@ function mirrorUris(
 export function withTailnetUris(
   list: readonly ClientConfig[],
   suffixes: readonly string[],
-  nodes: Readonly<Record<string, readonly string[]>>,
+  nodes: ReadonlyMap<string, readonly string[]>,
 ): ClientConfig[] {
   const ids = new Set(list.map((c) => c.id));
-  for (const id of Object.keys(nodes))
+  for (const id of nodes.keys())
     if (!ids.has(id))
       throw new Error(`TAILNET_NODES lists unknown client "${id}"`);
   return list.map((c) => {
-    const labels = nodes[c.id];
+    const labels = nodes.get(c.id);
     if (labels === undefined || labels.length === 0) return c;
     const hosts = labels.flatMap((l) => suffixes.map((s) => `${l}.${s}`));
     const merge = (existing: readonly string[]) => [
@@ -150,7 +152,7 @@ export function emailAllowed(
   email: string | null | undefined,
   list: readonly string[],
 ): boolean {
-  if (!email) return false;
+  if (!hasText(email)) return false;
   const e = normalizeEmail(email);
   return list.some((x) => normalizeEmail(x) === e);
 }
@@ -191,7 +193,7 @@ function clientErrors(
     errors.push(`${where}: at least one redirect URI is required`);
   for (const uri of [...c.redirectUris, ...(c.postLogoutRedirectUris ?? [])]) {
     const e = validateRedirectUri(uri);
-    if (e) errors.push(`${where}: ${e}`);
+    if (e !== null) errors.push(`${where}: ${e}`);
   }
   for (const email of c.allowedEmails ?? []) {
     if (!emailAllowed(email, globalAllowed)) {
@@ -291,13 +293,16 @@ export function clientsAdmittingExtra(
   email: string | null | undefined,
   list: readonly ClientConfig[],
 ): ClientConfig[] {
-  if (!email) return [];
-  return list.filter(
-    (c) =>
+  if (!hasText(email)) return [];
+  return list.filter((c) => {
+    const extra = c.extraAllowedEmails;
+    return (
       c.enabled !== false &&
-      c.extraAllowedEmails?.length &&
-      emailAllowed(email, c.extraAllowedEmails),
-  );
+      extra !== undefined &&
+      extra.length > 0 &&
+      emailAllowed(email, extra)
+    );
+  });
 }
 
 /**

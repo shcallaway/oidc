@@ -1,4 +1,5 @@
 import type { Config } from "./config";
+import { hasText } from "./text";
 
 type Brand = Config["brand"];
 
@@ -44,7 +45,7 @@ ${body}
 </main>
 <footer class="gui-footer" data-width="narrow"><p>${esc(brand.host)}</p></footer>`
       : `<main class="gui-center">
-<div class="gui-dialog"><div class="gui-card gui-dialog-card"${opts.wide ? " data-wide" : ""}>
+<div class="gui-dialog"><div class="gui-card gui-dialog-card"${opts.wide === true ? " data-wide" : ""}>
 ${body}
 <p class="auth-foot">${esc(brand.name)} · ${esc(brand.host)}</p>
 </div></div>
@@ -66,14 +67,14 @@ ${body}
 ${frame}
 </div>
 ${opts.data !== undefined ? `<script type="application/json" id="page-data">${jsonData(opts.data)}</script>` : ""}
-${opts.script ? `<script src="/assets/app.js" defer></script>` : ""}
+${opts.script === true ? `<script src="/assets/app.js" defer></script>` : ""}
 </body>
 </html>`;
 }
 
 /** AuthScreen header: brand mark, centred title, optional description. */
 const authHead = (title: string, description?: string) =>
-  `<header class="auth-head"><span class="auth-mark" aria-hidden="true">S</span><h1>${title}</h1>${description ? `<p>${description}</p>` : ""}</header>`;
+  `<header class="auth-head"><span class="auth-mark" aria-hidden="true">S</span><h1>${title}</h1>${hasText(description) ? `<p>${description}</p>` : ""}</header>`;
 
 /** Google's own multicolour mark (brand asset, keeps its colours in both themes). */
 const GOOGLE_ICON = `<img class="gicon" src="/assets/google.svg" alt="" width="20" height="20">`;
@@ -113,7 +114,7 @@ const LINK_ERROR_TEXT: Record<string, string> = {
 };
 
 export function linkErrorText(code: string | null | undefined): string | null {
-  if (!code) return null;
+  if (!hasText(code)) return null;
   return (
     LINK_ERROR_TEXT[code.toLowerCase()] ??
     "Couldn't link that Google account. Try again."
@@ -121,12 +122,14 @@ export function linkErrorText(code: string | null | undefined): string | null {
 }
 
 export function errorText(code: string | null | undefined): string | null {
-  if (!code) return null;
+  if (!hasText(code)) return null;
   return ERROR_TEXT[code.toLowerCase()] ?? "Sign-in failed. Try again.";
 }
 
 export function signInPage(brand: Brand, o: SignInPageOpts) {
-  const heading = o.appName ? `Sign in to ${esc(o.appName)}` : "Sign in";
+  const heading = hasText(o.appName)
+    ? `Sign in to ${esc(o.appName)}`
+    : "Sign in";
   const err = errorText(o.error);
   const google = o.googleEnabled
     ? `<button class="gui-btn auth-btn" data-variant="outline" id="google" type="button">${GOOGLE_ICON}<span>Continue with Google</span></button>`
@@ -141,13 +144,13 @@ export function signInPage(brand: Brand, o: SignInPageOpts) {
 <div id="sent" class="gui-callout" data-tone="success" hidden><strong>Check your email.</strong><p>If that address is allowed, a sign-in link is on its way. It expires in 10 minutes.</p><button class="gui-btn" data-variant="ghost" data-size="sm" type="button" id="again">Use a different email</button></div>`
     : `<p class="gui-hint auth-note" data-testid="email-not-configured">Email sign-in isn't configured yet.</p>`;
   const body = `${authHead(heading, esc(brand.signInHint))}
-<div class="gui-callout" data-tone="danger" id="alert" role="alert"${err ? "" : " hidden"}>${esc(err ?? "")}</div>
+<div class="gui-callout" data-tone="danger" id="alert" role="alert"${hasText(err) ? "" : " hidden"}>${esc(err ?? "")}</div>
 ${google}
 <div class="auth-divider"><span>or</span></div>
 ${email}`;
   return layout(
     brand,
-    o.appName ? `Sign in to ${o.appName}` : brand.name,
+    hasText(o.appName) ? `Sign in to ${o.appName}` : brand.name,
     body,
     {
       script: true,
@@ -175,9 +178,9 @@ function methodRow(m: LoginMethod) {
   const icon = m.kind === "google" ? GOOGLE_ICON : MAIL_ICON;
   const main = m.email ?? "Google account";
   let sub = "Email sign-in link";
-  if (m.kind === "google") sub = m.email ? "Google" : "";
+  if (m.kind === "google") sub = hasText(m.email) ? "Google" : "";
   const remove =
-    m.removable && m.email
+    m.removable === true && hasText(m.email)
       ? `<span class="gui-row-end"><button class="gui-btn" data-variant="ghost" data-size="sm" type="button" data-remove="${esc(m.email)}">Remove</button></span>`
       : "";
   return `<li class="gui-row auth-row">${icon}<span class="gui-row-text"><strong>${esc(main)}</strong>${sub ? `<span>${esc(sub)}</span>` : ""}</span>${remove}</li>`;
@@ -198,11 +201,11 @@ export function accountPage(
   o: AccountPageOpts = {},
 ) {
   const err = methods ? linkErrorText(o.error) : null;
-  const flash = err
+  const flash = hasText(err)
     ? `<div class="gui-callout gui-notice" data-tone="danger" id="alert" role="alert">${esc(err)}</div>`
     : `<div class="gui-callout gui-notice" data-tone="danger" id="alert" role="alert" hidden></div>`;
   const notice =
-    o.linked && !err
+    o.linked === true && !hasText(err)
       ? `<div class="gui-callout gui-notice" data-tone="success" role="status"><p>Google account linked.</p></div>`
       : "";
   const manage = methods
@@ -231,7 +234,7 @@ export function messagePage(
   message: string,
   status?: number,
 ) {
-  const body = `${authHead(esc(title), esc(message))}${status ? `<p class="gui-hint auth-note">Error ${status}</p>` : ""}<div class="gui-actions auth-actions"><a class="gui-btn" data-variant="secondary" href="/">Back</a></div>`;
+  const body = `${authHead(esc(title), esc(message))}${(status ?? 0) !== 0 ? `<p class="gui-hint auth-note">Error ${status}</p>` : ""}<div class="gui-actions auth-actions"><a class="gui-btn" data-variant="secondary" href="/">Back</a></div>`;
   return layout(brand, title, body);
 }
 
@@ -255,7 +258,7 @@ export function debugCallbackPage(
         `<div><dt>${esc(k)}</dt><dd data-mono><code id="cb-${esc(k)}">${esc(v)}</code></dd></div>`,
     )
     .join("");
-  const body = `${authHead(q.error ? "Authorization failed" : "Authorization code received", "Debug callback for the <code>example</code> test client. The code is single-use, expires in 5 minutes and is useless without the PKCE verifier.")}
+  const body = `${authHead(hasText(q.error) ? "Authorization failed" : "Authorization code received", "Debug callback for the <code>example</code> test client. The code is single-use, expires in 5 minutes and is useless without the PKCE verifier.")}
 <dl class="gui-facts">${rows}</dl>`;
   return layout(brand, "Debug callback", body, { wide: true });
 }
