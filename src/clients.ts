@@ -1,6 +1,6 @@
 import { hasText } from "./text";
 
-export type ClientType =
+type ClientType =
   /** Browser/native app without a secret. PKCE (S256) required. */
   | "public"
   /** Server-side app with a secret (CLIENT_SECRET_<ID> env var). PKCE (S256) still required. */
@@ -162,7 +162,7 @@ export function secretEnvName(id: string): string {
   return `CLIENT_SECRET_${id.toUpperCase().replace(/-/g, "_")}`;
 }
 
-export function validateRedirectUri(uri: string): string | null {
+function validateRedirectUri(uri: string): string | null {
   let u: URL;
   try {
     u = new URL(uri);

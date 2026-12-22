@@ -21,7 +21,7 @@ export interface Config {
 }
 
 /** Values like "", "PLACEHOLDER", "PLACEHOLDER_xyz", "changeme" count as unset. */
-export function isConfigured(v: string | undefined): v is string {
+function isConfigured(v: string | undefined): v is string {
   const s = v?.trim();
   if (s === undefined || s === "") return false;
   return !/^(placeholder|changeme|todo|unset|none)/i.test(s);

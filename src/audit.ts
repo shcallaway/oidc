@@ -2,7 +2,7 @@ import type { Pool } from "pg";
 
 import { clientIp } from "./client-ip";
 
-export type AuditEvent =
+type AuditEvent =
   | "sign_in"
   | "sign_in_denied"
   | "magic_link_sent"

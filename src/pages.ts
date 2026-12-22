@@ -113,7 +113,7 @@ const LINK_ERROR_TEXT: Record<string, string> = {
   please_restart_the_process: "The link expired. Try again.",
 };
 
-export function linkErrorText(code: string | null | undefined): string | null {
+function linkErrorText(code: string | null | undefined): string | null {
   if (!hasText(code)) return null;
   return (
     LINK_ERROR_TEXT[code.toLowerCase()] ??
@@ -121,7 +121,7 @@ export function linkErrorText(code: string | null | undefined): string | null {
   );
 }
 
-export function errorText(code: string | null | undefined): string | null {
+function errorText(code: string | null | undefined): string | null {
   if (!hasText(code)) return null;
   return ERROR_TEXT[code.toLowerCase()] ?? "Sign-in failed. Try again.";
 }
