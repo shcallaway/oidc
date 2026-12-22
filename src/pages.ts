@@ -84,7 +84,7 @@ export interface SignInPageOpts {
   errorCallbackURL: string;
   googleEnabled: boolean;
   emailEnabled: boolean;
-  error?: string | null;
+  error?: string | null | undefined;
 }
 
 const ERROR_TEXT: Record<string, string> = {
@@ -166,7 +166,7 @@ export interface LoginMethod {
   kind: "google" | "email";
   email: string | null;
   /** Shows Remove. Never the last Google login, and only a row whose email is known (it is the handle). */
-  removable?: boolean;
+  removable?: boolean | undefined;
 }
 
 const MAIL_ICON = `<svg class="gicon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="5" width="18" height="14" rx="3"/><path d="m4 7 8 6 8-6"/></svg>`;
@@ -185,9 +185,9 @@ function methodRow(m: LoginMethod) {
 
 export interface AccountPageOpts {
   /** `?linked=1` after a successful link. */
-  linked?: boolean;
+  linked?: boolean | undefined;
   /** `?error=<code>` after a failed link. */
-  error?: string | null;
+  error?: string | null | undefined;
 }
 
 /** `methods` is null for people who may only sign in (friends admitted per app): they see no login methods. */
@@ -238,15 +238,18 @@ export function messagePage(
 export function debugCallbackPage(
   brand: Brand,
   q: {
-    code?: string | null;
-    state?: string | null;
-    error?: string | null;
-    error_description?: string | null;
-    iss?: string | null;
+    code?: string | null | undefined;
+    state?: string | null | undefined;
+    error?: string | null | undefined;
+    error_description?: string | null | undefined;
+    iss?: string | null | undefined;
   },
 ) {
   const rows = Object.entries(q)
-    .filter(([, v]) => v)
+    .filter(
+      (entry): entry is [string, string] =>
+        entry[1] !== null && entry[1] !== undefined && entry[1] !== "",
+    )
     .map(
       ([k, v]) =>
         `<div><dt>${esc(k)}</dt><dd data-mono><code id="cb-${esc(k)}">${esc(v)}</code></dd></div>`,

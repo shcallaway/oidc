@@ -19,12 +19,12 @@ export type AuditEvent =
 
 export interface AuditEntry {
   event: AuditEvent;
-  email?: string | null;
-  userId?: string | null;
-  clientId?: string | null;
-  ip?: string | null;
-  userAgent?: string | null;
-  detail?: Record<string, unknown>;
+  email?: string | null | undefined;
+  userId?: string | null | undefined;
+  clientId?: string | null | undefined;
+  ip?: string | null | undefined;
+  userAgent?: string | null | undefined;
+  detail?: Record<string, unknown> | undefined;
 }
 
 export async function migrateAudit(pool: Pool) {

@@ -13,7 +13,6 @@ import { withTrustedClientIp } from "./client-ip";
 import {
   clientAllowedEmails,
   emailAllowed,
-  normalizeEmail,
   validateClients,
   type ClientConfig,
 } from "./clients";
@@ -66,14 +65,19 @@ const ASSET_TYPES: Record<string, string> = {
 function emailSenderFor(config: Config): EmailSender | null {
   if (config.email.transport === "console")
     return {
-      async send(message) {
+      send(message) {
         console.log(`[local email] ${message.subject}\n${message.text}`);
-        return { ok: true };
+        return Promise.resolve({ ok: true });
       },
     };
   if (config.email.transport === "memory") return new MemoryEmailSender();
-  if (config.email.transport === "resend" && config.email.resendApiKey)
-    return resendSender(config.email.resendApiKey, config.email.from);
+  const apiKey = config.email.resendApiKey;
+  if (
+    config.email.transport === "resend" &&
+    apiKey !== undefined &&
+    apiKey !== ""
+  )
+    return resendSender(apiKey, config.email.from);
   return null;
 }
 
@@ -101,11 +105,11 @@ export async function boot(opts: BootOptions): Promise<Service> {
   let sync: SyncResult;
   try {
     await lock.query("SELECT pg_advisory_lock(hashtext('auth:boot'))");
-    const { runMigrations } = await getMigrations(auth.options as any);
+    const { runMigrations } = await getMigrations(auth.options);
     await runMigrations();
     await migrateAudit(pool);
     const backfill = await backfillAccountEmails(pool);
-    if (backfill.filled || backfill.skipped)
+    if (backfill.filled > 0 || backfill.skipped > 0)
       console.log(
         `[accounts] email backfill: filled ${backfill.filled}, no usable id_token ${backfill.skipped}`,
       );
@@ -119,7 +123,7 @@ export async function boot(opts: BootOptions): Promise<Service> {
   } finally {
     await lock
       .query("SELECT pg_advisory_unlock(hashtext('auth:boot'))")
-      .catch(() => {});
+      .catch(() => undefined);
     lock.release();
   }
   for (const w of sync.warnings) console.warn(`[clients] ${w}`);
@@ -151,6 +155,176 @@ export async function boot(opts: BootOptions): Promise<Service> {
       if (!opts.pool) await pool.end();
     },
   };
+}
+
+const html = (body: string, status = 200) =>
+  new Response(body, {
+    status,
+    headers: {
+      "content-type": "text/html; charset=utf-8",
+      "cache-control": "no-store",
+    },
+  });
+
+/** The `email` column better-auth's account rows carry (backfilled by account-email.ts), if any. */
+function accountEmail(account: object): string | null {
+  return "email" in account && typeof account.email === "string"
+    ? account.email
+    : null;
+}
+
+type AppDeps = Parameters<typeof buildApp>[0];
+
+function registerAuthorizeGate(app: Hono, d: AppDeps) {
+  const { config, auth, clients, audit } = d;
+  // Per-client allowlist, enforced before better-auth issues a code. (Token issuance
+  // re-checks via client metadata, so this is the friendly path, not the only one.)
+  app.get("/api/auth/oauth2/authorize", async (c, next) => {
+    const url = new URL(c.req.url);
+    const clientId = url.searchParams.get("client_id");
+    const client =
+      clientId === null ? undefined : clients.find((x) => x.id === clientId);
+    const session = client
+      ? await auth.api.getSession({ headers: c.req.raw.headers })
+      : null;
+    if (client && session) {
+      const allowed = clientAllowedEmails(client, d.globalAllowed);
+      if (!emailAllowed(session.user.email, allowed)) {
+        await audit({
+          event: "authorize_denied",
+          email: session.user.email,
+          userId: session.user.id,
+          clientId: client.id,
+          ip: requestIp(c.req.raw.headers),
+          detail: { reason: "client_allowlist" },
+        });
+        const redirectUri = url.searchParams.get("redirect_uri");
+        if (redirectUri !== null && client.redirectUris.includes(redirectUri)) {
+          const to = new URL(redirectUri);
+          to.searchParams.set("error", "access_denied");
+          to.searchParams.set(
+            "error_description",
+            "This account is not allowed to use this app",
+          );
+          const state = url.searchParams.get("state");
+          if (state !== null && state !== "")
+            to.searchParams.set("state", state);
+          to.searchParams.set("iss", config.publicUrl);
+          return c.redirect(to.toString(), 302);
+        }
+        return html(
+          messagePage(
+            config.brand,
+            "Not allowed",
+            `${session.user.email} isn't allowed to use ${client.name}.`,
+            403,
+          ),
+          403,
+        );
+      }
+    }
+    await next();
+    const loc = c.res.headers.get("location");
+    if (
+      c.res.status >= 300 &&
+      c.res.status < 400 &&
+      loc !== null &&
+      loc !== "" &&
+      session
+    ) {
+      const u = URL.parse(loc);
+      if (u?.searchParams.has("code") === true) {
+        await audit({
+          event: "authorize_code_issued",
+          email: session.user.email,
+          userId: session.user.id,
+          clientId,
+          ip: requestIp(c.req.raw.headers),
+        });
+      }
+    }
+    return undefined;
+  });
+}
+
+function registerPages(app: Hono, d: AppDeps) {
+  const { config, auth, clients } = d;
+  const googleEnabled = Boolean(config.google);
+  const emailEnabled = Boolean(d.email);
+
+  app.get("/", async (c) => {
+    const session = await auth.api.getSession({ headers: c.req.raw.headers });
+    if (session) {
+      // Only the primary user manages logins; people admitted per app see their email and Sign out.
+      let methods: LoginMethod[] | null = null;
+      if (emailAllowed(session.user.email, d.globalAllowed)) {
+        const accounts = await auth.api.listUserAccounts({
+          headers: c.req.raw.headers,
+        });
+        const google = accounts
+          .filter((a) => a.providerId === "google")
+          .toSorted(
+            (a, b) =>
+              new Date(a.createdAt).getTime() - new Date(b.createdAt).getTime(),
+          )
+          .map((a): LoginMethod => ({
+            kind: "google",
+            email: accountEmail(a),
+          }));
+        // The last Google login can't be removed (better-auth refuses it too).
+        for (const g of google) g.removable = google.length > 1;
+        const emailMethod: LoginMethod = {
+          kind: "email",
+          email: session.user.email,
+        };
+        methods = [...google, ...(emailEnabled ? [emailMethod] : [])];
+      }
+      return html(
+        accountPage(config.brand, session.user, methods, {
+          linked: c.req.query("linked") === "1",
+          error: c.req.query("error"),
+        }),
+      );
+    }
+    return html(
+      signInPage(config.brand, {
+        appName: null,
+        callbackURL: "/",
+        errorCallbackURL: "/sign-in",
+        googleEnabled,
+        emailEnabled,
+        error: c.req.query("error"),
+      }),
+    );
+  });
+
+  // loginPage for the OAuth provider. Query = the signed authorization request.
+  app.get("/sign-in", (c) => {
+    const url = new URL(c.req.url);
+    const clientId = url.searchParams.get("client_id");
+    const client =
+      clientId === null ? undefined : clients.find((x) => x.id === clientId);
+    const pass = new URLSearchParams();
+    for (const [k, v] of url.searchParams)
+      if (!SIGNED_PARAMS.has(k) && k !== "prompt") pass.append(k, v);
+    const authorizeURL = client
+      ? `/api/auth/oauth2/authorize?${pass.toString()}`
+      : "/";
+    const back = new URLSearchParams();
+    for (const [k, v] of url.searchParams)
+      if (k !== "error" && k !== "error_description") back.append(k, v);
+    const errorCallbackURL = `/sign-in${back.size > 0 ? `?${back.toString()}` : ""}`;
+    return html(
+      signInPage(config.brand, {
+        appName: client?.name ?? null,
+        callbackURL: authorizeURL,
+        errorCallbackURL,
+        googleEnabled,
+        emailEnabled,
+        error: url.searchParams.get("error"),
+      }),
+    );
+  });
 }
 
 function buildApp(d: {
@@ -191,11 +365,10 @@ function buildApp(d: {
   });
 
   app.get("/health", async (c) => {
-    let db = false;
-    try {
-      await pool.query("SELECT 1");
-      db = true;
-    } catch {}
+    const db = await pool.query("SELECT 1").then(
+      () => true,
+      () => false,
+    );
     return c.json(
       {
         ok: db,
@@ -209,7 +382,7 @@ function buildApp(d: {
     );
   });
 
-  if (config.legacyOrigin) {
+  if (config.legacyOrigin !== null) {
     const legacyHost = new URL(config.legacyOrigin).host;
     app.use("*", async (c, next) => {
       const url = new URL(c.req.url);
@@ -244,89 +417,9 @@ function buildApp(d: {
 
   app.get("/robots.txt", (c) => c.text("User-agent: *\nDisallow: /\n"));
 
-  const html = (body: string, status = 200) =>
-    new Response(body, {
-      status,
-      headers: {
-        "content-type": "text/html; charset=utf-8",
-        "cache-control": "no-store",
-      },
-    });
+  registerPages(app, d);
 
-  app.get("/", async (c) => {
-    const session = await auth.api.getSession({ headers: c.req.raw.headers });
-    if (session) {
-      // Only the primary user manages logins; people admitted per app see their email and Sign out.
-      let methods: LoginMethod[] | null = null;
-      if (emailAllowed(session.user.email, d.globalAllowed)) {
-        const accounts = await auth.api.listUserAccounts({
-          headers: c.req.raw.headers,
-        });
-        const google = accounts
-          .filter((a) => a.providerId === "google")
-          .sort((a, b) => +new Date(a.createdAt) - +new Date(b.createdAt))
-          .map((a): LoginMethod => ({
-            kind: "google",
-            email: (a as { email?: string | null }).email ?? null,
-          }));
-        // The last Google login can't be removed (better-auth refuses it too).
-        for (const g of google) g.removable = google.length > 1;
-        methods = [
-          ...google,
-          ...(emailEnabled
-            ? [{ kind: "email", email: session.user.email } as LoginMethod]
-            : []),
-        ];
-      }
-      return html(
-        accountPage(config.brand, session.user, methods, {
-          linked: c.req.query("linked") === "1",
-          error: c.req.query("error"),
-        }),
-      );
-    }
-    return html(
-      signInPage(config.brand, {
-        appName: null,
-        callbackURL: "/",
-        errorCallbackURL: "/sign-in",
-        googleEnabled,
-        emailEnabled,
-        error: c.req.query("error"),
-      }),
-    );
-  });
-
-  // loginPage for the OAuth provider. Query = the signed authorization request.
-  app.get("/sign-in", (c) => {
-    const url = new URL(c.req.url);
-    const clientId = url.searchParams.get("client_id");
-    const client = clientId
-      ? clients.find((x) => x.id === clientId)
-      : undefined;
-    const pass = new URLSearchParams();
-    for (const [k, v] of url.searchParams)
-      if (!SIGNED_PARAMS.has(k) && k !== "prompt") pass.append(k, v);
-    const authorizeURL = client
-      ? `/api/auth/oauth2/authorize?${pass.toString()}`
-      : "/";
-    const back = new URLSearchParams();
-    for (const [k, v] of url.searchParams)
-      if (k !== "error" && k !== "error_description") back.append(k, v);
-    const errorCallbackURL = `/sign-in${back.size ? `?${back.toString()}` : ""}`;
-    return html(
-      signInPage(config.brand, {
-        appName: client?.name ?? null,
-        callbackURL: authorizeURL,
-        errorCallbackURL,
-        googleEnabled,
-        emailEnabled,
-        error: url.searchParams.get("error"),
-      }),
-    );
-  });
-
-  app.get("/consent", (c) =>
+  app.get("/consent", () =>
     html(
       messagePage(
         config.brand,
@@ -362,7 +455,7 @@ function buildApp(d: {
       messagePage(
         config.brand,
         "Sign-in error",
-        `${code}${desc ? `: ${desc}` : ""}`,
+        `${code}${desc !== undefined && desc !== "" ? `: ${desc}` : ""}`,
         400,
       ),
       400,
@@ -382,69 +475,7 @@ function buildApp(d: {
     ),
   );
 
-  // Per-client allowlist, enforced before better-auth issues a code. (Token issuance
-  // re-checks via client metadata, so this is the friendly path, not the only one.)
-  app.get("/api/auth/oauth2/authorize", async (c, next) => {
-    const url = new URL(c.req.url);
-    const clientId = url.searchParams.get("client_id");
-    const client = clientId
-      ? clients.find((x) => x.id === clientId)
-      : undefined;
-    const session = client
-      ? await auth.api.getSession({ headers: c.req.raw.headers })
-      : null;
-    if (client && session) {
-      const allowed = clientAllowedEmails(client, d.globalAllowed);
-      if (!emailAllowed(session.user.email, allowed)) {
-        await audit({
-          event: "authorize_denied",
-          email: session.user.email,
-          userId: session.user.id,
-          clientId: client.id,
-          ip: requestIp(c.req.raw.headers),
-          detail: { reason: "client_allowlist" },
-        });
-        const redirectUri = url.searchParams.get("redirect_uri");
-        if (redirectUri && client.redirectUris.includes(redirectUri)) {
-          const to = new URL(redirectUri);
-          to.searchParams.set("error", "access_denied");
-          to.searchParams.set(
-            "error_description",
-            "This account is not allowed to use this app",
-          );
-          const state = url.searchParams.get("state");
-          if (state) to.searchParams.set("state", state);
-          to.searchParams.set("iss", config.publicUrl);
-          return c.redirect(to.toString(), 302);
-        }
-        return html(
-          messagePage(
-            config.brand,
-            "Not allowed",
-            `${session.user.email} isn't allowed to use ${client.name}.`,
-            403,
-          ),
-          403,
-        );
-      }
-    }
-    await next();
-    const loc = c.res.headers.get("location");
-    if (c.res.status >= 300 && c.res.status < 400 && loc && session) {
-      try {
-        const u = new URL(loc);
-        if (u.searchParams.has("code")) {
-          await audit({
-            event: "authorize_code_issued",
-            email: session.user.email,
-            userId: session.user.id,
-            clientId,
-            ip: requestIp(c.req.raw.headers),
-          });
-        }
-      } catch {}
-    }
-  });
+  registerAuthorizeGate(app, d);
 
   registerAccountGuard(app, {
     config,
@@ -462,10 +493,10 @@ function buildApp(d: {
     auth.handler(withTrustedClientIp(c.req.raw)),
   );
 
-  app.notFound((c) =>
+  app.notFound(() =>
     html(messagePage(config.brand, "Not found", "Nothing here."), 404),
   );
-  app.onError((err, c) => {
+  app.onError((err) => {
     console.error("unhandled", err);
     return html(
       messagePage(

@@ -231,8 +231,7 @@ function resourceErrors(
 ): string[] {
   const errors: string[] = [];
   const where = `resource "${r.identifier}"`;
-  if (seen.has(r.identifier))
-    errors.push(`${where}: duplicate identifier`);
+  if (seen.has(r.identifier)) errors.push(`${where}: duplicate identifier`);
   const u = URL.parse(r.identifier);
   if (u?.protocol !== "https:" || u.hash !== "" || r.identifier.includes("#"))
     errors.push(
