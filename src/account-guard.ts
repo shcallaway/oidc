@@ -17,6 +17,18 @@ const jsonResponse = (status: number, code: string, message: string) =>
 const isLocalPath = (v: unknown) =>
   typeof v === "string" && /^\/(?![/\\])/.test(v) && !/[\r\n]/.test(v);
 
+/** The request's JSON body as an object of unknown values, or null when it is not a JSON object. */
+async function readJsonObject(
+  req: Request,
+): Promise<Record<string, unknown> | null> {
+  const parsed: unknown = await req
+    .clone()
+    .json()
+    .catch((): unknown => null);
+  if (typeof parsed !== "object" || parsed === null) return null;
+  return Object.fromEntries(Object.entries(parsed));
+}
+
 const LINK_KEYS = new Set([
   "provider",
   "callbackURL",
@@ -87,12 +99,9 @@ export function registerAccountGuard(
   app.post("/api/auth/link-social", async (c, next) => {
     const g = await gate(c.req.raw, "link");
     if (g instanceof Response) return g;
-    const body = (await c.req.raw
-      .clone()
-      .json()
-      .catch(() => null)) as Record<string, unknown> | null;
-    const bad = (why: string) => {
-      void audit({
+    const body = await readJsonObject(c.req.raw);
+    const bad = async (why: string) => {
+      await audit({
         event: "account_link_denied",
         email: g.user.email,
         userId: g.user.id,
@@ -101,7 +110,7 @@ export function registerAccountGuard(
       });
       return jsonResponse(400, "bad_request", "Couldn't start the link.");
     };
-    if (!body || typeof body !== "object") return bad("body");
+    if (body === null) return bad("body");
     // Whitelist: no idToken (a token can't be pasted in), no extra scopes, params or data.
     if (Object.keys(body).some((k) => !LINK_KEYS.has(k)))
       return bad("unexpected_field");
@@ -109,17 +118,15 @@ export function registerAccountGuard(
     for (const k of ["callbackURL", "errorCallbackURL"] as const)
       if (body[k] !== undefined && !isLocalPath(body[k])) return bad(k);
     await next();
+    return undefined;
   });
 
   app.post("/api/auth/unlink-account", async (c) => {
     const raw = c.req.raw;
     const g = await gate(raw, "unlink");
     if (g instanceof Response) return g;
-    const body = (await raw
-      .clone()
-      .json()
-      .catch(() => null)) as { providerId?: unknown; email?: unknown } | null;
-    if (!body || body.providerId !== "google" || typeof body.email !== "string")
+    const body = await readJsonObject(raw);
+    if (body?.providerId !== "google" || typeof body.email !== "string")
       return jsonResponse(400, "bad_request", "Couldn't remove that login.");
     const email = normalizeEmail(body.email);
     const { rows } = await pool.query<{ id: string }>(
@@ -127,7 +134,8 @@ export function registerAccountGuard(
       [g.user.id, email],
     );
     // Exactly one row per Google email; a miss is the same answer as any other bad request.
-    if (rows.length !== 1)
+    const row = rows[0];
+    if (rows.length !== 1 || row === undefined)
       return jsonResponse(404, "not_found", "That login isn't linked.");
     const headers = new Headers(raw.headers);
     headers.delete("content-length");
@@ -136,7 +144,7 @@ export function registerAccountGuard(
         new Request(raw.url, {
           method: "POST",
           headers,
-          body: JSON.stringify({ accountId: rows[0]!.id }),
+          body: JSON.stringify({ accountId: row.id }),
         }),
       ),
     );
@@ -145,7 +153,7 @@ export function registerAccountGuard(
     if (res.ok)
       await auth.api
         .revokeOtherSessions({ headers: raw.headers })
-        .catch(() => {});
+        .catch(() => undefined);
     return res;
   });
 }

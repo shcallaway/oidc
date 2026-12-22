@@ -15,7 +15,7 @@ export interface ClientConfig {
   /** Exact-match post-logout redirect URIs for RP-initiated logout (/api/auth/oauth2/end-session). */
   postLogoutRedirectUris?: string[] | undefined;
   /** Narrows AUTH_ALLOWED_EMAILS for this client. Defaults to the global list. */
-  allowedEmails?: string[];
+  allowedEmails?: string[] | undefined;
   /**
    * Admits these extra people to THIS client only, although they are not in
    * AUTH_ALLOWED_EMAILS: users of a single app. They can sign in here and nowhere else: every other client's
@@ -23,18 +23,18 @@ export interface ClientConfig {
    * to them when the sign-in started from a client that lists them. Must not repeat a
    * globally allowed address.
    */
-  extraAllowedEmails?: string[];
+  extraAllowedEmails?: string[] | undefined;
   /** Allowed scopes. Default: openid profile email offline_access. */
-  scopes?: string[];
+  scopes?: string[] | undefined;
   /**
    * Protected resources (RFC 8707 `resource` values, configured resource identifiers) this client may
    * request access tokens for. Requesting any other resource fails with invalid_target.
    */
-  resources?: string[];
+  resources?: string[] | undefined;
   /** Set false to disable the client without deleting it. Default true. */
-  enabled?: boolean;
+  enabled?: boolean | undefined;
   /** Free-form note for humans (which repo/service uses it). */
-  notes?: string;
+  notes?: string | undefined;
 }
 
 export const DEFAULT_SCOPES = [
@@ -59,7 +59,7 @@ export interface ResourceConfig {
   name: string;
   /** Access-token lifetime in seconds for this resource. */
   accessTokenTtl: number;
-  notes?: string;
+  notes?: string | undefined;
 }
 
 /** Parses AUTH_TAILNET_SUFFIX: comma-separated, bare suffixes (no leading dot), with no implicit suffix. */
@@ -176,9 +176,6 @@ export function validateRedirectUri(uri: string): string | null {
   return `must be https (or http on localhost): ${uri}`;
 }
 
-/** Runtime check of the `type` field: registry JSON is only checked to be a string. */
-const isClientType = (t: string) => t === "public" || t === "confidential";
-
 function clientErrors(
   c: ClientConfig,
   seen: ReadonlySet<string>,
@@ -190,8 +187,6 @@ function clientErrors(
   if (!ID_RE.test(c.id)) errors.push(`${where}: id must match ${ID_RE}`);
   if (seen.has(c.id)) errors.push(`${where}: duplicate id`);
   if (c.name.trim() === "") errors.push(`${where}: name is required`);
-  if (!isClientType(c.type))
-    errors.push(`${where}: type must be public|confidential`);
   if (c.redirectUris.length === 0)
     errors.push(`${where}: at least one redirect URI is required`);
   for (const uri of [...c.redirectUris, ...(c.postLogoutRedirectUris ?? [])]) {

@@ -10,12 +10,16 @@ import { normalizeEmail } from "./clients";
 export function idTokenEmail(idToken: unknown): string | null {
   if (typeof idToken !== "string") return null;
   const part = idToken.split(".")[1];
-  if (!part) return null;
+  if (part === undefined || part === "") return null;
   try {
-    const claims = JSON.parse(
+    const claims: unknown = JSON.parse(
       Buffer.from(part, "base64url").toString("utf8"),
-    ) as { email?: unknown };
-    return typeof claims.email === "string" && claims.email.includes("@")
+    );
+    return typeof claims === "object" &&
+      claims !== null &&
+      "email" in claims &&
+      typeof claims.email === "string" &&
+      claims.email.includes("@")
       ? normalizeEmail(claims.email)
       : null;
   } catch {
@@ -37,7 +41,7 @@ export async function backfillAccountEmails(
   let filled = 0;
   for (const row of rows) {
     const email = idTokenEmail(row.idToken);
-    if (!email) continue;
+    if (email === null) continue;
     await pool.query(
       `UPDATE "account" SET "email" = $1 WHERE "id" = $2 AND "email" IS NULL`,
       [email, row.id],

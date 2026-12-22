@@ -7,35 +7,65 @@ import {
   type ResourceConfig,
 } from "./clients";
 
-function object(value: unknown, path: string): Record<string, unknown> {
-  if (!value || typeof value !== "object" || Array.isArray(value))
+type Row = Record<string, unknown>;
+
+function object(value: unknown, path: string): Row {
+  if (typeof value !== "object" || value === null || Array.isArray(value))
     throw new Error(`${path} must be an object`);
-  return value as Record<string, unknown>;
+  return Object.fromEntries(Object.entries(value));
 }
 
-function fields(
+/** An object whose keys are all in `allowed`. */
+function knownFields(
   value: unknown,
   path: string,
-  shape: Record<string, [string, boolean?]>,
-) {
+  allowed: readonly string[],
+): Row {
   const row = object(value, path);
   for (const key of Object.keys(row)) {
-    if (!Object.hasOwn(shape, key))
-      throw new Error(`${path} has an unknown field`);
-  }
-  for (const [key, [type, optional]] of Object.entries(shape)) {
-    const v = row[key];
-    if (v === undefined && optional) continue;
-    const valid =
-      type === "strings"
-        ? Array.isArray(v) && v.every((item) => typeof item === "string")
-        : typeof v === type;
-    if (!valid)
-      throw new Error(
-        `${path}.${key} must be ${type === "strings" ? "an array of strings" : `a ${type}`}`,
-      );
+    if (!allowed.includes(key)) throw new Error(`${path} has an unknown field`);
   }
   return row;
+}
+
+const isStrings = (v: unknown): v is string[] =>
+  Array.isArray(v) && v.every((item) => typeof item === "string");
+
+function str(row: Row, path: string, key: string): string {
+  const v = row[key];
+  if (typeof v !== "string")
+    throw new TypeError(`${path}.${key} must be a string`);
+  return v;
+}
+
+function optStr(row: Row, path: string, key: string): string | undefined {
+  return row[key] === undefined ? undefined : str(row, path, key);
+}
+
+function strings(row: Row, path: string, key: string): string[] {
+  const v = row[key];
+  if (!isStrings(v))
+    throw new Error(`${path}.${key} must be an array of strings`);
+  return v;
+}
+
+function optStrings(row: Row, path: string, key: string): string[] | undefined {
+  return row[key] === undefined ? undefined : strings(row, path, key);
+}
+
+function optBool(row: Row, path: string, key: string): boolean | undefined {
+  const v = row[key];
+  if (v === undefined) return undefined;
+  if (typeof v !== "boolean")
+    throw new TypeError(`${path}.${key} must be a boolean`);
+  return v;
+}
+
+function num(row: Row, path: string, key: string): number {
+  const v = row[key];
+  if (typeof v !== "number")
+    throw new TypeError(`${path}.${key} must be a number`);
+  return v;
 }
 
 const dnsLabel = /^[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?$/;
@@ -58,6 +88,27 @@ function parseRegistry(
   return config;
 }
 
+const CLIENT_FIELDS = [
+  "id",
+  "name",
+  "type",
+  "redirectUris",
+  "postLogoutRedirectUris",
+  "allowedEmails",
+  "extraAllowedEmails",
+  "scopes",
+  "resources",
+  "enabled",
+  "notes",
+] as const;
+
+const RESOURCE_FIELDS = [
+  "identifier",
+  "name",
+  "accessTokenTtl",
+  "notes",
+] as const;
+
 function parseClients(
   value: unknown,
   source: string,
@@ -68,22 +119,28 @@ function parseClients(
       `${source}.clients must be ${requireNonempty ? "a nonempty" : "an"} array`,
     );
   }
-  return value.map(
-    (row, i) =>
-      fields(row, `${source}.clients[${i}]`, {
-        id: ["string"],
-        name: ["string"],
-        type: ["string"],
-        redirectUris: ["strings"],
-        postLogoutRedirectUris: ["strings", true],
-        allowedEmails: ["strings", true],
-        extraAllowedEmails: ["strings", true],
-        scopes: ["strings", true],
-        resources: ["strings", true],
-        enabled: ["boolean", true],
-        notes: ["string", true],
-      }) as unknown as ClientConfig,
-  );
+  return value.map((raw: unknown, i): ClientConfig => {
+    const path = `${source}.clients[${i}]`;
+    const row = knownFields(raw, path, CLIENT_FIELDS);
+    const id = str(row, path, "id");
+    const name = str(row, path, "name");
+    const type = str(row, path, "type");
+    if (type !== "public" && type !== "confidential")
+      throw new Error(`${path}.type must be public|confidential`);
+    return {
+      id,
+      name,
+      type,
+      redirectUris: strings(row, path, "redirectUris"),
+      postLogoutRedirectUris: optStrings(row, path, "postLogoutRedirectUris"),
+      allowedEmails: optStrings(row, path, "allowedEmails"),
+      extraAllowedEmails: optStrings(row, path, "extraAllowedEmails"),
+      scopes: optStrings(row, path, "scopes"),
+      resources: optStrings(row, path, "resources"),
+      enabled: optBool(row, path, "enabled"),
+      notes: optStr(row, path, "notes"),
+    };
+  });
 }
 
 export function loadRegistry(env: Record<string, string | undefined>) {
@@ -103,36 +160,37 @@ export function loadRegistry(env: Record<string, string | undefined>) {
   }
   if (config.resources !== undefined && !Array.isArray(config.resources))
     throw new Error("AUTH_CLIENTS_JSON.resources must be an array");
-  const resources = (config.resources ?? []).map(
-    (row, i) =>
-      fields(row, `resources[${i}]`, {
-        identifier: ["string"],
-        name: ["string"],
-        accessTokenTtl: ["number"],
-        notes: ["string", true],
-      }) as unknown as ResourceConfig,
-  );
+  const rawResources: unknown[] = config.resources ?? [];
+  const resources = rawResources.map((raw, i): ResourceConfig => {
+    const path = `resources[${i}]`;
+    const row = knownFields(raw, path, RESOURCE_FIELDS);
+    return {
+      identifier: str(row, path, "identifier"),
+      name: str(row, path, "name"),
+      accessTokenTtl: num(row, path, "accessTokenTtl"),
+      notes: optStr(row, path, "notes"),
+    };
+  });
   const globalAllowed = [
     ...new Set(
       (env.AUTH_ALLOWED_EMAILS ?? "")
         .split(",")
         .map(normalizeEmail)
-        .filter(Boolean),
+        .filter((e) => e !== ""),
     ),
   ];
   validateClients(clients, globalAllowed, resources);
 
   const nodes: Record<string, string[]> = Object.create(null);
   for (const [id, labels] of Object.entries(
-    object(
-      config.tailnetNodes === undefined ? {} : config.tailnetNodes,
-      "tailnetNodes",
-    ),
+    object(config.tailnetNodes ?? {}, "tailnetNodes"),
   )) {
     if (
       !Array.isArray(labels) ||
       labels.length === 0 ||
-      labels.some((v) => typeof v !== "string" || !dnsLabel.test(v))
+      !labels.every(
+        (v): v is string => typeof v === "string" && dnsLabel.test(v),
+      )
     ) {
       throw new Error(
         "tailnetNodes must map client IDs to nonempty lists of DNS labels",
@@ -141,7 +199,7 @@ export function loadRegistry(env: Record<string, string | undefined>) {
     nodes[id] = labels;
   }
   const suffixes = tailnetSuffixes(env.AUTH_TAILNET_SUFFIX);
-  if (Object.keys(nodes).length && !suffixes.length)
+  if (Object.keys(nodes).length > 0 && suffixes.length === 0)
     throw new Error("AUTH_TAILNET_SUFFIX is required with tailnetNodes");
   if (
     suffixes.some(
