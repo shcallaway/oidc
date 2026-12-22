@@ -9,10 +9,11 @@ COPY tsconfig.json ./
 ENV NODE_ENV=production PORT=8080
 EXPOSE 8080
 USER bun
-# Telemetry preload (vendored from @shcallaway/mcp-kit; no-op unless OTEL_EXPORTER_OTLP_ENDPOINT is set).
+# Telemetry preload (from the installed @shcallaway/mcp-kit; no-op unless OTEL_EXPORTER_OTLP_ENDPOINT is set).
 # Kept below every install/build step: BUN_OPTIONS/NODE_OPTIONS apply to them too.
-COPY telemetry ./telemetry
+# Trace propagation stays off unless MCPKIT_OTEL_PROPAGATE_HOSTS lists hosts (mcp-kit's default is .railway.internal,.ts.net).
+ENV MCPKIT_OTEL_PROPAGATE_HOSTS=""
 # Export log metadata only by default.
 ENV MCPKIT_OTEL_LOG_MODE=metadata
-ENV BUN_OPTIONS="--preload /app/telemetry/mcp-kit-telemetry.mjs"
+ENV BUN_OPTIONS="--preload /app/node_modules/@shcallaway/mcp-kit/dist/standalone/mcp-kit-telemetry.mjs"
 CMD ["bun", "src/server.ts"]
