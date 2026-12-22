@@ -1,9 +1,17 @@
 import type { Config } from "./config";
+import { hasText } from "./text";
 
 type Brand = Config["brand"];
 
-const esc = (s: unknown) =>
-  String(s ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[c]!);
+const HTML_ESCAPES: Record<string, string> = {
+  "&": "&amp;",
+  "<": "&lt;",
+  ">": "&gt;",
+  '"': "&quot;",
+  "'": "&#39;",
+};
+const esc = (s: string | null | undefined) =>
+  (s ?? "").replace(/[&<>"']/g, (c) => HTML_ESCAPES[c] ?? c);
 
 /** JSON for a <script type="application/json"> block (no "</script>" breakout). */
 const jsonData = (v: unknown) => JSON.stringify(v).replace(/</g, "\\u003c");
@@ -18,7 +26,17 @@ type Shell = "card" | "page";
  * `card` = a centred card (AuthScreen / gui's consent dialog); `page` = top bar + narrow column
  * (the Account page).
  */
-function layout(brand: Brand, title: string, body: string, opts: { data?: unknown; script?: boolean; shell?: Shell; wide?: boolean } = {}) {
+function layout(
+  brand: Brand,
+  title: string,
+  body: string,
+  opts: {
+    data?: unknown;
+    script?: boolean;
+    shell?: Shell;
+    wide?: boolean;
+  } = {},
+) {
   const frame =
     opts.shell === "page"
       ? `<header class="gui-topbar"><div class="gui-topbar-in" data-width="narrow"><span class="gui-brand">${esc(brand.name)}</span></div></header>
@@ -27,7 +45,7 @@ ${body}
 </main>
 <footer class="gui-footer" data-width="narrow"><p>${esc(brand.host)}</p></footer>`
       : `<main class="gui-center">
-<div class="gui-dialog"><div class="gui-card gui-dialog-card"${opts.wide ? " data-wide" : ""}>
+<div class="gui-dialog"><div class="gui-card gui-dialog-card"${opts.wide === true ? " data-wide" : ""}>
 ${body}
 <p class="auth-foot">${esc(brand.name)} · ${esc(brand.host)}</p>
 </div></div>
@@ -49,14 +67,14 @@ ${body}
 ${frame}
 </div>
 ${opts.data !== undefined ? `<script type="application/json" id="page-data">${jsonData(opts.data)}</script>` : ""}
-${opts.script ? `<script src="/assets/app.js" defer></script>` : ""}
+${opts.script === true ? `<script src="/assets/app.js" defer></script>` : ""}
 </body>
 </html>`;
 }
 
 /** AuthScreen header: brand mark, centred title, optional description. */
 const authHead = (title: string, description?: string) =>
-  `<header class="auth-head"><span class="auth-mark" aria-hidden="true">S</span><h1>${title}</h1>${description ? `<p>${description}</p>` : ""}</header>`;
+  `<header class="auth-head"><span class="auth-mark" aria-hidden="true">S</span><h1>${title}</h1>${hasText(description) ? `<p>${description}</p>` : ""}</header>`;
 
 /** Google's own multicolour mark (brand asset, keeps its colours in both themes). */
 const GOOGLE_ICON = `<img class="gicon" src="/assets/google.svg" alt="" width="20" height="20">`;
@@ -67,7 +85,7 @@ export interface SignInPageOpts {
   errorCallbackURL: string;
   googleEnabled: boolean;
   emailEnabled: boolean;
-  error?: string | null;
+  error?: string | null | undefined;
 }
 
 const ERROR_TEXT: Record<string, string> = {
@@ -75,34 +93,43 @@ const ERROR_TEXT: Record<string, string> = {
   unable_to_create_user: "That account isn't allowed to sign in.",
   forbidden: "That account isn't allowed to sign in.",
   signup_disabled: "That account isn't allowed to sign in.",
-  invalid_token: "That sign-in link is invalid or was already used. Request a new one.",
+  invalid_token:
+    "That sign-in link is invalid or was already used. Request a new one.",
   expired_token: "That sign-in link expired. Request a new one.",
   attempts_exceeded: "That sign-in link was already used. Request a new one.",
-  state_mismatch: "Sign-in took too long or was started in another browser. Try again.",
-  please_restart_the_process: "Sign-in took too long or was started in another browser. Try again.",
+  state_mismatch:
+    "Sign-in took too long or was started in another browser. Try again.",
+  please_restart_the_process:
+    "Sign-in took too long or was started in another browser. Try again.",
 };
 
 /** Why linking another Google account failed (the Account page's `?error=`). */
 const LINK_ERROR_TEXT: Record<string, string> = {
-  account_already_linked_to_different_user: "That Google account is already linked to another user.",
+  account_already_linked_to_different_user:
+    "That Google account is already linked to another user.",
   email_not_verified: "That Google account's email isn't verified.",
   link_not_permitted: "That Google account can't be linked.",
   state_mismatch: "The link expired. Try again.",
   please_restart_the_process: "The link expired. Try again.",
 };
 
-export function linkErrorText(code: string | null | undefined): string | null {
-  if (!code) return null;
-  return LINK_ERROR_TEXT[code.toLowerCase()] ?? "Couldn't link that Google account. Try again.";
+function linkErrorText(code: string | null | undefined): string | null {
+  if (!hasText(code)) return null;
+  return (
+    LINK_ERROR_TEXT[code.toLowerCase()] ??
+    "Couldn't link that Google account. Try again."
+  );
 }
 
-export function errorText(code: string | null | undefined): string | null {
-  if (!code) return null;
+function errorText(code: string | null | undefined): string | null {
+  if (!hasText(code)) return null;
   return ERROR_TEXT[code.toLowerCase()] ?? "Sign-in failed. Try again.";
 }
 
 export function signInPage(brand: Brand, o: SignInPageOpts) {
-  const heading = o.appName ? `Sign in to ${esc(o.appName)}` : "Sign in";
+  const heading = hasText(o.appName)
+    ? `Sign in to ${esc(o.appName)}`
+    : "Sign in";
   const err = errorText(o.error);
   const google = o.googleEnabled
     ? `<button class="gui-btn auth-btn" data-variant="outline" id="google" type="button">${GOOGLE_ICON}<span>Continue with Google</span></button>`
@@ -117,14 +144,24 @@ export function signInPage(brand: Brand, o: SignInPageOpts) {
 <div id="sent" class="gui-callout" data-tone="success" hidden><strong>Check your email.</strong><p>If that address is allowed, a sign-in link is on its way. It expires in 10 minutes.</p><button class="gui-btn" data-variant="ghost" data-size="sm" type="button" id="again">Use a different email</button></div>`
     : `<p class="gui-hint auth-note" data-testid="email-not-configured">Email sign-in isn't configured yet.</p>`;
   const body = `${authHead(heading, esc(brand.signInHint))}
-<div class="gui-callout" data-tone="danger" id="alert" role="alert"${err ? "" : " hidden"}>${esc(err ?? "")}</div>
+<div class="gui-callout" data-tone="danger" id="alert" role="alert"${hasText(err) ? "" : " hidden"}>${esc(err ?? "")}</div>
 ${google}
 <div class="auth-divider"><span>or</span></div>
 ${email}`;
-  return layout(brand, o.appName ? `Sign in to ${o.appName}` : brand.name, body, {
-    script: true,
-    data: { callbackURL: o.callbackURL, errorCallbackURL: o.errorCallbackURL, google: o.googleEnabled, email: o.emailEnabled },
-  });
+  return layout(
+    brand,
+    hasText(o.appName) ? `Sign in to ${o.appName}` : brand.name,
+    body,
+    {
+      script: true,
+      data: {
+        callbackURL: o.callbackURL,
+        errorCallbackURL: o.errorCallbackURL,
+        google: o.googleEnabled,
+        email: o.emailEnabled,
+      },
+    },
+  );
 }
 
 export interface LoginMethod {
@@ -132,7 +169,7 @@ export interface LoginMethod {
   kind: "google" | "email";
   email: string | null;
   /** Shows Remove. Never the last Google login, and only a row whose email is known (it is the handle). */
-  removable?: boolean;
+  removable?: boolean | undefined;
 }
 
 const MAIL_ICON = `<svg class="gicon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="5" width="18" height="14" rx="3"/><path d="m4 7 8 6 8-6"/></svg>`;
@@ -140,25 +177,37 @@ const MAIL_ICON = `<svg class="gicon" viewBox="0 0 24 24" fill="none" stroke="cu
 function methodRow(m: LoginMethod) {
   const icon = m.kind === "google" ? GOOGLE_ICON : MAIL_ICON;
   const main = m.email ?? "Google account";
-  const sub = m.kind === "google" ? (m.email ? "Google" : "") : "Email sign-in link";
-  const remove = m.removable && m.email ? `<span class="gui-row-end"><button class="gui-btn" data-variant="ghost" data-size="sm" type="button" data-remove="${esc(m.email)}">Remove</button></span>` : "";
+  let sub = "Email sign-in link";
+  if (m.kind === "google") sub = hasText(m.email) ? "Google" : "";
+  const remove =
+    m.removable === true && hasText(m.email)
+      ? `<span class="gui-row-end"><button class="gui-btn" data-variant="ghost" data-size="sm" type="button" data-remove="${esc(m.email)}">Remove</button></span>`
+      : "";
   return `<li class="gui-row auth-row">${icon}<span class="gui-row-text"><strong>${esc(main)}</strong>${sub ? `<span>${esc(sub)}</span>` : ""}</span>${remove}</li>`;
 }
 
 export interface AccountPageOpts {
   /** `?linked=1` after a successful link. */
-  linked?: boolean;
+  linked?: boolean | undefined;
   /** `?error=<code>` after a failed link. */
-  error?: string | null;
+  error?: string | null | undefined;
 }
 
 /** `methods` is null for people who may only sign in (friends admitted per app): they see no login methods. */
-export function accountPage(brand: Brand, user: { email: string }, methods: readonly LoginMethod[] | null, o: AccountPageOpts = {}) {
+export function accountPage(
+  brand: Brand,
+  user: { email: string },
+  methods: readonly LoginMethod[] | null,
+  o: AccountPageOpts = {},
+) {
   const err = methods ? linkErrorText(o.error) : null;
-  const flash = err
+  const flash = hasText(err)
     ? `<div class="gui-callout gui-notice" data-tone="danger" id="alert" role="alert">${esc(err)}</div>`
     : `<div class="gui-callout gui-notice" data-tone="danger" id="alert" role="alert" hidden></div>`;
-  const notice = o.linked && !err ? `<div class="gui-callout gui-notice" data-tone="success" role="status"><p>Google account linked.</p></div>` : "";
+  const notice =
+    o.linked === true && !hasText(err)
+      ? `<div class="gui-callout gui-notice" data-tone="success" role="status"><p>Google account linked.</p></div>`
+      : "";
   const manage = methods
     ? `<div class="gui-callout gui-notice" data-tone="info" id="reauth" hidden><p>Confirm it's you to change login methods.</p><a class="gui-btn" data-variant="primary" href="/sign-in">Confirm</a></div>
 <section class="gui-section">
@@ -172,20 +221,44 @@ export function accountPage(brand: Brand, user: { email: string }, methods: read
 ${notice}${methods ? flash : ""}
 ${manage}
 </div>`;
-  return layout(brand, `Account · ${brand.name}`, body, { script: true, data: {}, shell: "page" });
+  return layout(brand, `Account · ${brand.name}`, body, {
+    script: true,
+    data: {},
+    shell: "page",
+  });
 }
 
-export function messagePage(brand: Brand, title: string, message: string, status?: number) {
-  const body = `${authHead(esc(title), esc(message))}${status ? `<p class="gui-hint auth-note">Error ${status}</p>` : ""}<div class="gui-actions auth-actions"><a class="gui-btn" data-variant="secondary" href="/">Back</a></div>`;
+export function messagePage(
+  brand: Brand,
+  title: string,
+  message: string,
+  status?: number,
+) {
+  const body = `${authHead(esc(title), esc(message))}${(status ?? 0) !== 0 ? `<p class="gui-hint auth-note">Error ${status}</p>` : ""}<div class="gui-actions auth-actions"><a class="gui-btn" data-variant="secondary" href="/">Back</a></div>`;
   return layout(brand, title, body);
 }
 
-export function debugCallbackPage(brand: Brand, q: { code?: string | null; state?: string | null; error?: string | null; error_description?: string | null; iss?: string | null }) {
+export function debugCallbackPage(
+  brand: Brand,
+  q: {
+    code?: string | null | undefined;
+    state?: string | null | undefined;
+    error?: string | null | undefined;
+    error_description?: string | null | undefined;
+    iss?: string | null | undefined;
+  },
+) {
   const rows = Object.entries(q)
-    .filter(([, v]) => v)
-    .map(([k, v]) => `<div><dt>${esc(k)}</dt><dd data-mono><code id="cb-${esc(k)}">${esc(v)}</code></dd></div>`)
+    .filter(
+      (entry): entry is [string, string] =>
+        entry[1] !== null && entry[1] !== undefined && entry[1] !== "",
+    )
+    .map(
+      ([k, v]) =>
+        `<div><dt>${esc(k)}</dt><dd data-mono><code id="cb-${esc(k)}">${esc(v)}</code></dd></div>`,
+    )
     .join("");
-  const body = `${authHead(q.error ? "Authorization failed" : "Authorization code received", "Debug callback for the <code>example</code> test client. The code is single-use, expires in 5 minutes and is useless without the PKCE verifier.")}
+  const body = `${authHead(hasText(q.error) ? "Authorization failed" : "Authorization code received", "Debug callback for the <code>example</code> test client. The code is single-use, expires in 5 minutes and is useless without the PKCE verifier.")}
 <dl class="gui-facts">${rows}</dl>`;
   return layout(brand, "Debug callback", body, { wide: true });
 }

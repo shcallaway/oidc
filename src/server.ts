@@ -1,3 +1,6 @@
+// Telemetry first: it patches http/fetch and console before the modules below load.
+// No-op unless OTEL_EXPORTER_OTLP_ENDPOINT is set.
+import "@shcallaway/mcp-kit/telemetry/register";
 import { boot } from "./app";
 import { loadConfig } from "./config";
 
@@ -10,8 +13,8 @@ console.log(
     msg: "auth listening",
     port,
     publicUrl: config.publicUrl,
-    google: !!config.google,
-    magicLink: !!service.email,
+    google: Boolean(config.google),
+    magicLink: Boolean(service.email),
     clients: service.sync.upserted,
     disabledClients: service.sync.disabled,
   }),

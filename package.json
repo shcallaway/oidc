@@ -10,29 +10,23 @@
     "build:ui": "bun scripts/build-ui.ts",
     "check:ui": "bun scripts/build-ui.ts --check",
     "check:gui": "gui-check --ratchet",
-    "build": "bun run build:ui"
+    "build": "shcallaway-lint check && bun run build:ui",
+    "lint": "shcallaway-lint check",
+    "check": "shcallaway-lint check"
   },
   "dependencies": {
     "@better-auth/oauth-provider": "1.7.30",
-    "@opentelemetry/api": "^1.10.0",
-    "@opentelemetry/api-logs": "^0.223.2",
-    "@opentelemetry/context-async-hooks": "^3.1.2",
-    "@opentelemetry/core": "^3.1.2",
-    "@opentelemetry/exporter-logs-otlp-proto": "^0.302.0",
-    "@opentelemetry/exporter-metrics-otlp-proto": "^0.302.0",
-    "@opentelemetry/exporter-trace-otlp-proto": "^0.302.0",
-    "@opentelemetry/resources": "^3.1.2",
-    "@opentelemetry/sdk-logs": "^3.1.2",
-    "@opentelemetry/sdk-metrics": "^3.1.2",
-    "@opentelemetry/sdk-trace": "^3.1.2",
+    "@shcallaway/mcp-kit": "https://github.com/shcallaway/mcp-kit/releases/download/v0.12.0/shcallaway-mcp-kit-0.12.0.tgz",
     "better-auth": "1.7.30",
     "hono": "^5.0.3",
     "pg": "^8.23.1"
   },
   "devDependencies": {
     "@shcallaway/gui": "https://github.com/shcallaway/gui/releases/download/v4.0.0-next.8/shcallaway-gui-4.0.0-next.8.tgz",
+    "@shcallaway/lint": "https://github.com/shcallaway/lint/releases/download/v0.3.1/shcallaway-lint-0.3.1.tgz",
     "@types/bun": "latest",
     "@types/pg": "^8.15.0",
-    "typescript": "^7.0.2"
-  }
+    "typescript": "7.1.2"
+  },
+  "packageManager": "bun@1.4.5"
 }
