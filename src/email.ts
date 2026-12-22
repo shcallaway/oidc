@@ -8,18 +8,30 @@ export interface OutgoingEmail {
 }
 
 export interface EmailSender {
-  send(
-    msg: OutgoingEmail,
-  ): Promise<{ ok: boolean; id?: string; error?: string }>;
+  send(msg: OutgoingEmail): Promise<{
+    ok: boolean;
+    id?: string | undefined;
+    error?: string | undefined;
+  }>;
 }
 
 /** Test transport: keeps messages in memory. */
 export class MemoryEmailSender implements EmailSender {
   outbox: OutgoingEmail[] = [];
-  async send(msg: OutgoingEmail) {
+  send(msg: OutgoingEmail) {
     this.outbox.push(msg);
-    return { ok: true, id: `mem-${this.outbox.length}` };
+    return Promise.resolve({ ok: true, id: `mem-${this.outbox.length}` });
   }
+}
+
+/** Resend's reply, read defensively: only string `id` and `message` fields count. */
+function parseResendBody(raw: unknown): { id?: string; message?: string } {
+  if (typeof raw !== "object" || raw === null) return {};
+  const out: { id?: string; message?: string } = {};
+  if ("id" in raw && typeof raw.id === "string") out.id = raw.id;
+  if ("message" in raw && typeof raw.message === "string")
+    out.message = raw.message;
+  return out;
 }
 
 export function resendSender(apiKey: string, from: string): EmailSender {
@@ -41,10 +53,9 @@ export function resendSender(apiKey: string, from: string): EmailSender {
           }),
           signal: AbortSignal.timeout(10_000),
         });
-        const body = (await res.json().catch(() => ({}))) as {
-          id?: string;
-          message?: string;
-        };
+        const body = parseResendBody(
+          await res.json().catch((): unknown => null),
+        );
         if (!res.ok)
           return {
             ok: false,
@@ -58,14 +69,14 @@ export function resendSender(apiKey: string, from: string): EmailSender {
   };
 }
 
-const esc = (s: string) =>
-  s.replace(
-    /[&<>"']/g,
-    (c) =>
-      ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[
-        c
-      ]!,
-  );
+const HTML_ESCAPES: Record<string, string> = {
+  "&": "&amp;",
+  "<": "&lt;",
+  ">": "&gt;",
+  '"': "&quot;",
+  "'": "&#39;",
+};
+const esc = (s: string) => s.replace(/[&<>"']/g, (c) => HTML_ESCAPES[c] ?? c);
 
 /** The one card layout every email here uses. */
 function emailHtml(brand: string, heading: string, inner: string) {

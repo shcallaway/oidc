@@ -2,14 +2,15 @@ import type { Config } from "./config";
 
 type Brand = Config["brand"];
 
-const esc = (s: unknown) =>
-  String(s ?? "").replace(
-    /[&<>"']/g,
-    (c) =>
-      ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[
-        c
-      ]!,
-  );
+const HTML_ESCAPES: Record<string, string> = {
+  "&": "&amp;",
+  "<": "&lt;",
+  ">": "&gt;",
+  '"': "&quot;",
+  "'": "&#39;",
+};
+const esc = (s: string | null | undefined) =>
+  (s ?? "").replace(/[&<>"']/g, (c) => HTML_ESCAPES[c] ?? c);
 
 /** JSON for a <script type="application/json"> block (no "</script>" breakout). */
 const jsonData = (v: unknown) => JSON.stringify(v).replace(/</g, "\\u003c");
@@ -173,8 +174,8 @@ const MAIL_ICON = `<svg class="gicon" viewBox="0 0 24 24" fill="none" stroke="cu
 function methodRow(m: LoginMethod) {
   const icon = m.kind === "google" ? GOOGLE_ICON : MAIL_ICON;
   const main = m.email ?? "Google account";
-  const sub =
-    m.kind === "google" ? (m.email ? "Google" : "") : "Email sign-in link";
+  let sub = "Email sign-in link";
+  if (m.kind === "google") sub = m.email ? "Google" : "";
   const remove =
     m.removable && m.email
       ? `<span class="gui-row-end"><button class="gui-btn" data-variant="ghost" data-size="sm" type="button" data-remove="${esc(m.email)}">Remove</button></span>`

@@ -13,7 +13,7 @@ export interface ClientConfig {
   /** Exact-match redirect URIs (no wildcards). https only, except http://localhost / 127.0.0.1. */
   redirectUris: string[];
   /** Exact-match post-logout redirect URIs for RP-initiated logout (/api/auth/oauth2/end-session). */
-  postLogoutRedirectUris?: string[];
+  postLogoutRedirectUris?: string[] | undefined;
   /** Narrows AUTH_ALLOWED_EMAILS for this client. Defaults to the global list. */
   allowedEmails?: string[];
   /**
@@ -71,6 +71,22 @@ export function tailnetSuffixes(raw: string | undefined): string[] {
   return [...new Set(list)];
 }
 
+function mirrorUris(
+  uris: readonly string[],
+  hosts: readonly string[],
+): string[] {
+  const primary = uris
+    .map((u) => new URL(u))
+    .find((u) => u.protocol === "https:")?.host;
+  if (primary === undefined || primary === "") return [];
+  return uris.flatMap((u) => {
+    const url = new URL(u);
+    return url.protocol === "https:" && url.host === primary
+      ? hosts.map((h) => `https://${h}${url.pathname}${url.search}`)
+      : [];
+  });
+}
+
 /**
  * Adds, for every client in `nodes`, the same callback paths on `https://<node>.<suffix>` next to
  * the existing ones. The paths are taken from the client's PRIMARY host (the host of its first
@@ -86,33 +102,20 @@ export function withTailnetUris(
   for (const id of Object.keys(nodes))
     if (!ids.has(id))
       throw new Error(`TAILNET_NODES lists unknown client "${id}"`);
-  const mirror = (
-    uris: readonly string[],
-    hosts: readonly string[],
-  ): string[] => {
-    const primary = uris
-      .map((u) => new URL(u))
-      .find((u) => u.protocol === "https:")?.host;
-    if (!primary) return [];
-    return uris.flatMap((u) => {
-      const url = new URL(u);
-      return url.protocol === "https:" && url.host === primary
-        ? hosts.map((h) => `https://${h}${url.pathname}${url.search}`)
-        : [];
-    });
-  };
   return list.map((c) => {
     const labels = nodes[c.id];
-    if (!labels?.length) return c;
+    if (labels === undefined || labels.length === 0) return c;
     const hosts = labels.flatMap((l) => suffixes.map((s) => `${l}.${s}`));
-    const merge = (existing: readonly string[] | undefined) => {
-      if (!existing) return existing;
-      return [...new Set([...existing, ...mirror(existing, hosts)])];
-    };
+    const merge = (existing: readonly string[]) => [
+      ...new Set([...existing, ...mirrorUris(existing, hosts)]),
+    ];
     return {
       ...c,
-      redirectUris: merge(c.redirectUris) ?? [],
-      postLogoutRedirectUris: merge(c.postLogoutRedirectUris),
+      redirectUris: merge(c.redirectUris),
+      postLogoutRedirectUris:
+        c.postLogoutRedirectUris === undefined
+          ? undefined
+          : merge(c.postLogoutRedirectUris),
     };
   });
 }
@@ -173,6 +176,78 @@ export function validateRedirectUri(uri: string): string | null {
   return `must be https (or http on localhost): ${uri}`;
 }
 
+/** Runtime check of the `type` field: registry JSON is only checked to be a string. */
+const isClientType = (t: string) => t === "public" || t === "confidential";
+
+function clientErrors(
+  c: ClientConfig,
+  seen: ReadonlySet<string>,
+  globalAllowed: readonly string[],
+  resources: readonly ResourceConfig[],
+): string[] {
+  const errors: string[] = [];
+  const where = `client "${c.id}"`;
+  if (!ID_RE.test(c.id)) errors.push(`${where}: id must match ${ID_RE}`);
+  if (seen.has(c.id)) errors.push(`${where}: duplicate id`);
+  if (c.name.trim() === "") errors.push(`${where}: name is required`);
+  if (!isClientType(c.type))
+    errors.push(`${where}: type must be public|confidential`);
+  if (c.redirectUris.length === 0)
+    errors.push(`${where}: at least one redirect URI is required`);
+  for (const uri of [...c.redirectUris, ...(c.postLogoutRedirectUris ?? [])]) {
+    const e = validateRedirectUri(uri);
+    if (e) errors.push(`${where}: ${e}`);
+  }
+  for (const email of c.allowedEmails ?? []) {
+    if (!emailAllowed(email, globalAllowed)) {
+      errors.push(
+        `${where}: ${email} is not in AUTH_ALLOWED_EMAILS (per-client lists can only narrow)`,
+      );
+    }
+  }
+  for (const email of c.extraAllowedEmails ?? []) {
+    if (!EMAIL_RE.test(email.trim()))
+      errors.push(`${where}: extraAllowedEmails entry is not an email address`);
+    else if (emailAllowed(email, globalAllowed)) {
+      errors.push(
+        `${where}: an extraAllowedEmails entry is already globally allowed (use allowedEmails)`,
+      );
+    }
+  }
+  for (const s of c.scopes ?? []) {
+    if (!(DEFAULT_SCOPES as readonly string[]).includes(s))
+      errors.push(`${where}: unsupported scope ${s}`);
+  }
+  for (const r of c.resources ?? []) {
+    if (!resources.some((x) => x.identifier === r))
+      errors.push(`${where}: resource ${r} is not configured`);
+  }
+  return errors;
+}
+
+function resourceErrors(
+  r: ResourceConfig,
+  seen: ReadonlySet<string>,
+): string[] {
+  const errors: string[] = [];
+  const where = `resource "${r.identifier}"`;
+  if (seen.has(r.identifier))
+    errors.push(`${where}: duplicate identifier`);
+  const u = URL.parse(r.identifier);
+  if (u?.protocol !== "https:" || u.hash !== "" || r.identifier.includes("#"))
+    errors.push(
+      `${where}: identifier must be an absolute https URL without a fragment`,
+    );
+  if (r.name.trim() === "") errors.push(`${where}: name is required`);
+  if (
+    !Number.isInteger(r.accessTokenTtl) ||
+    r.accessTokenTtl < 60 ||
+    r.accessTokenTtl > 3600
+  )
+    errors.push(`${where}: accessTokenTtl must be 60..3600 seconds`);
+  return errors;
+}
+
 /** Throws with every problem found. Called before database synchronization. */
 export function validateClients(
   list: readonly ClientConfig[],
@@ -181,7 +256,7 @@ export function validateClients(
 ): void {
   const errors: string[] = [];
   if (
-    !globalAllowed.length ||
+    globalAllowed.length === 0 ||
     globalAllowed.some((email) => !EMAIL_RE.test(email.trim()))
   ) {
     errors.push(
@@ -190,70 +265,13 @@ export function validateClients(
   }
   const seen = new Set<string>();
   for (const c of list) {
-    const where = `client "${c.id}"`;
-    if (!ID_RE.test(c.id)) errors.push(`${where}: id must match ${ID_RE}`);
-    if (seen.has(c.id)) errors.push(`${where}: duplicate id`);
+    errors.push(...clientErrors(c, seen, globalAllowed, resources));
     seen.add(c.id);
-    if (!c.name?.trim()) errors.push(`${where}: name is required`);
-    if (c.type !== "public" && c.type !== "confidential")
-      errors.push(`${where}: type must be public|confidential`);
-    if (!c.redirectUris?.length)
-      errors.push(`${where}: at least one redirect URI is required`);
-    for (const uri of [
-      ...(c.redirectUris ?? []),
-      ...(c.postLogoutRedirectUris ?? []),
-    ]) {
-      const e = validateRedirectUri(uri);
-      if (e) errors.push(`${where}: ${e}`);
-    }
-    for (const email of c.allowedEmails ?? []) {
-      if (!emailAllowed(email, globalAllowed)) {
-        errors.push(
-          `${where}: ${email} is not in AUTH_ALLOWED_EMAILS (per-client lists can only narrow)`,
-        );
-      }
-    }
-    for (const email of c.extraAllowedEmails ?? []) {
-      if (!EMAIL_RE.test(email.trim()))
-        errors.push(
-          `${where}: extraAllowedEmails entry is not an email address`,
-        );
-      else if (emailAllowed(email, globalAllowed)) {
-        errors.push(
-          `${where}: an extraAllowedEmails entry is already globally allowed (use allowedEmails)`,
-        );
-      }
-    }
-    for (const s of c.scopes ?? []) {
-      if (!(DEFAULT_SCOPES as readonly string[]).includes(s))
-        errors.push(`${where}: unsupported scope ${s}`);
-    }
-    for (const r of c.resources ?? []) {
-      if (!resources.some((x) => x.identifier === r))
-        errors.push(`${where}: resource ${r} is not configured`);
-    }
   }
   const seenResources = new Set<string>();
   for (const r of resources) {
-    const where = `resource "${r.identifier}"`;
-    if (seenResources.has(r.identifier))
-      errors.push(`${where}: duplicate identifier`);
+    errors.push(...resourceErrors(r, seenResources));
     seenResources.add(r.identifier);
-    let u: URL | null = null;
-    try {
-      u = new URL(r.identifier);
-    } catch {}
-    if (!u || u.protocol !== "https:" || u.hash || r.identifier.includes("#"))
-      errors.push(
-        `${where}: identifier must be an absolute https URL without a fragment`,
-      );
-    if (!r.name?.trim()) errors.push(`${where}: name is required`);
-    if (
-      !Number.isInteger(r.accessTokenTtl) ||
-      r.accessTokenTtl < 60 ||
-      r.accessTokenTtl > 3600
-    )
-      errors.push(`${where}: accessTokenTtl must be 60..3600 seconds`);
   }
   if (errors.length)
     throw new Error(`Invalid client config:\n- ${errors.join("\n- ")}`);

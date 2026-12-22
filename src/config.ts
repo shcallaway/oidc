@@ -10,7 +10,7 @@ export interface Config {
   google: { clientId: string; clientSecret: string } | null;
   email: {
     transport: "resend" | "memory" | "console" | "disabled";
-    resendApiKey?: string;
+    resendApiKey?: string | undefined;
     from: string;
   };
   jwksRotationDays: number;
@@ -22,15 +22,20 @@ export interface Config {
 
 /** Values like "", "PLACEHOLDER", "PLACEHOLDER_xyz", "changeme" count as unset. */
 export function isConfigured(v: string | undefined): v is string {
-  if (!v) return false;
-  const s = v.trim();
-  if (!s) return false;
+  const s = v?.trim();
+  if (s === undefined || s === "") return false;
   return !/^(placeholder|changeme|todo|unset|none)/i.test(s);
 }
 
-export function loadConfig(
-  env: Record<string, string | undefined> = process.env,
-): Config {
+type Env = Record<string, string | undefined>;
+
+/** Trimmed value, or undefined when unset or blank. */
+function nonEmpty(v: string | undefined): string | undefined {
+  const s = v?.trim();
+  return s === undefined || s === "" ? undefined : s;
+}
+
+function parsePublicUrl(env: Env): { publicUrl: string; issuer: URL } {
   const publicUrl = (env.PUBLIC_URL ?? "").trim().replace(/\/+$/, "");
   const issuer = URL.parse(publicUrl);
   if (
@@ -46,52 +51,67 @@ export function loadConfig(
       "PUBLIC_URL must be a canonical HTTPS origin (HTTP permitted on loopback)",
     );
   }
+  return { publicUrl, issuer };
+}
+
+function parseLegacyOrigin(env: Env, issuer: URL): string | null {
   const legacyOrigin = (env.AUTH_LEGACY_ORIGIN ?? "")
     .trim()
     .replace(/\/+$/, "");
-  if (legacyOrigin) {
-    const legacy = URL.parse(legacyOrigin);
-    if (
-      !legacy ||
-      legacy.protocol !== "https:" ||
-      legacy.origin !== legacyOrigin ||
-      legacy.host === issuer.host
-    ) {
-      throw new Error(
-        "AUTH_LEGACY_ORIGIN must be a different canonical HTTPS origin",
-      );
-    }
+  if (legacyOrigin === "") return null;
+  const legacy = URL.parse(legacyOrigin);
+  if (
+    !legacy ||
+    legacy.protocol !== "https:" ||
+    legacy.origin !== legacyOrigin ||
+    legacy.host === issuer.host
+  ) {
+    throw new Error(
+      "AUTH_LEGACY_ORIGIN must be a different canonical HTTPS origin",
+    );
   }
-  const name = env.AUTH_BRAND?.trim() || "Sign in";
-  const databaseUrl = env.DATABASE_URL ?? "";
-  if (!databaseUrl) throw new Error("DATABASE_URL is required");
-  const secret = env.BETTER_AUTH_SECRET ?? "";
-  if (secret.length < 32)
-    throw new Error("BETTER_AUTH_SECRET must be at least 32 characters");
-  const google =
-    isConfigured(env.GOOGLE_CLIENT_ID) && isConfigured(env.GOOGLE_CLIENT_SECRET)
-      ? {
-          clientId: env.GOOGLE_CLIENT_ID,
-          clientSecret: env.GOOGLE_CLIENT_SECRET,
-        }
-      : null;
+  return legacyOrigin;
+}
+
+function parseGoogle(env: Env): Config["google"] {
+  const { GOOGLE_CLIENT_ID: clientId, GOOGLE_CLIENT_SECRET: clientSecret } =
+    env;
+  return isConfigured(clientId) && isConfigured(clientSecret)
+    ? { clientId, clientSecret }
+    : null;
+}
+
+function parseTransport(env: Env, issuer: URL): Config["email"]["transport"] {
   const transportEnv = env.EMAIL_TRANSPORT;
   if (transportEnv === "console" && issuer.protocol !== "http:") {
     throw new Error("EMAIL_TRANSPORT=console requires a local HTTP issuer");
   }
-  const transport: Config["email"]["transport"] =
-    transportEnv === "memory" || transportEnv === "console"
-      ? transportEnv
-      : isConfigured(env.RESEND_API_KEY) && isConfigured(env.AUTH_EMAIL_FROM)
-        ? "resend"
-        : "disabled";
+  if (transportEnv === "memory" || transportEnv === "console")
+    return transportEnv;
+  return isConfigured(env.RESEND_API_KEY) && isConfigured(env.AUTH_EMAIL_FROM)
+    ? "resend"
+    : "disabled";
+}
+
+export function loadConfig(env: Env = process.env): Config {
+  const { publicUrl, issuer } = parsePublicUrl(env);
+  const legacyOrigin = parseLegacyOrigin(env, issuer);
+  const name = nonEmpty(env.AUTH_BRAND) ?? "Sign in";
+  const databaseUrl = env.DATABASE_URL ?? "";
+  if (databaseUrl === "") throw new Error("DATABASE_URL is required");
+  const secret = env.BETTER_AUTH_SECRET ?? "";
+  if (secret.length < 32)
+    throw new Error("BETTER_AUTH_SECRET must be at least 32 characters");
+  const google = parseGoogle(env);
+  const transport = parseTransport(env, issuer);
+  const rotationDays = Number(env.JWKS_ROTATION_DAYS ?? 90);
   return {
     publicUrl,
-    legacyOrigin: legacyOrigin || null,
+    legacyOrigin,
     brand: {
       name,
       host: issuer.host,
-      signInHint: env.AUTH_SIGN_IN_HINT?.trim() || "Use an allowed account.",
+      signInHint: nonEmpty(env.AUTH_SIGN_IN_HINT) ?? "Use an allowed account.",
     },
     registry: loadRegistry(env),
     databaseUrl,
@@ -100,9 +120,10 @@ export function loadConfig(
     email: {
       transport,
       resendApiKey: transport === "resend" ? env.RESEND_API_KEY : undefined,
-      from: env.AUTH_EMAIL_FROM?.trim() || `${name} <login@localhost>`,
+      from: nonEmpty(env.AUTH_EMAIL_FROM) ?? `${name} <login@localhost>`,
     },
-    jwksRotationDays: Number(env.JWKS_ROTATION_DAYS ?? 90) || 90,
+    jwksRotationDays:
+      Number.isNaN(rotationDays) || rotationDays === 0 ? 90 : rotationDays,
     production: publicUrl.startsWith("https://"),
     commit: (env.RAILWAY_GIT_COMMIT_SHA ?? env.GIT_SHA ?? "dev").slice(0, 12),
     env,

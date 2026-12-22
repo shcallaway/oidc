@@ -23,7 +23,9 @@ const check = process.argv.includes("--check");
 const tokens = JSON.parse(
   readFileSync(require.resolve("@shcallaway/gui/tokens.json"), "utf8"),
 ) as {
-  colorHex: { light: Record<string, string> };
+  colorHex: {
+    light: Record<string, string> & { border: string; card: string };
+  };
   radiusPx: Record<string, number>;
 };
 
@@ -47,7 +49,7 @@ export const emailTheme = {
   card: "${light.card}",
   text: "${light.foreground}",
   muted: "${light["muted-foreground"]}",
-  line: "${over(light.border!, light.card!)}",
+  line: "${over(light.border, light.card)}",
   primary: "${light.primary}",
   primaryText: "${light["primary-foreground"]}",
   radiusCard: ${tokens.radiusPx.xl},
