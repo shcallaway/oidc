@@ -37,7 +37,12 @@ export interface ClientConfig {
   notes?: string;
 }
 
-export const DEFAULT_SCOPES = ["openid", "profile", "email", "offline_access"] as const;
+export const DEFAULT_SCOPES = [
+  "openid",
+  "profile",
+  "email",
+  "offline_access",
+] as const;
 
 /**
  * A protected resource (API) that accepts access tokens from this service.
@@ -78,13 +83,22 @@ export function withTailnetUris(
   nodes: Readonly<Record<string, readonly string[]>>,
 ): ClientConfig[] {
   const ids = new Set(list.map((c) => c.id));
-  for (const id of Object.keys(nodes)) if (!ids.has(id)) throw new Error(`TAILNET_NODES lists unknown client "${id}"`);
-  const mirror = (uris: readonly string[], hosts: readonly string[]): string[] => {
-    const primary = uris.map((u) => new URL(u)).find((u) => u.protocol === "https:")?.host;
+  for (const id of Object.keys(nodes))
+    if (!ids.has(id))
+      throw new Error(`TAILNET_NODES lists unknown client "${id}"`);
+  const mirror = (
+    uris: readonly string[],
+    hosts: readonly string[],
+  ): string[] => {
+    const primary = uris
+      .map((u) => new URL(u))
+      .find((u) => u.protocol === "https:")?.host;
     if (!primary) return [];
     return uris.flatMap((u) => {
       const url = new URL(u);
-      return url.protocol === "https:" && url.host === primary ? hosts.map((h) => `https://${h}${url.pathname}${url.search}`) : [];
+      return url.protocol === "https:" && url.host === primary
+        ? hosts.map((h) => `https://${h}${url.pathname}${url.search}`)
+        : [];
     });
   };
   return list.map((c) => {
@@ -95,7 +109,11 @@ export function withTailnetUris(
       if (!existing) return existing;
       return [...new Set([...existing, ...mirror(existing, hosts)])];
     };
-    return { ...c, redirectUris: merge(c.redirectUris) ?? [], postLogoutRedirectUris: merge(c.postLogoutRedirectUris) };
+    return {
+      ...c,
+      redirectUris: merge(c.redirectUris) ?? [],
+      postLogoutRedirectUris: merge(c.postLogoutRedirectUris),
+    };
   });
 }
 
@@ -125,7 +143,10 @@ export function mailboxKey(email: string): string {
 }
 
 /** Allowlist check: exact match on the normalized address. */
-export function emailAllowed(email: string | null | undefined, list: readonly string[]): boolean {
+export function emailAllowed(
+  email: string | null | undefined,
+  list: readonly string[],
+): boolean {
   if (!email) return false;
   const e = normalizeEmail(email);
   return list.some((x) => normalizeEmail(x) === e);
@@ -143,7 +164,8 @@ export function validateRedirectUri(uri: string): string | null {
   } catch {
     return `not an absolute URL: ${uri}`;
   }
-  if (uri !== uri.trim() || /[\s*\\]/.test(uri)) return "redirect URI must not contain whitespace, wildcards, or backslashes";
+  if (uri !== uri.trim() || /[\s*\\]/.test(uri))
+    return "redirect URI must not contain whitespace, wildcards, or backslashes";
   if (u.hash || uri.includes("#")) return `fragment not allowed: ${uri}`;
   if (u.username || u.password) return `credentials not allowed: ${uri}`;
   if (u.protocol === "https:") return null;
@@ -158,8 +180,13 @@ export function validateClients(
   resources: readonly ResourceConfig[],
 ): void {
   const errors: string[] = [];
-  if (!globalAllowed.length || globalAllowed.some((email) => !EMAIL_RE.test(email.trim()))) {
-    errors.push("AUTH_ALLOWED_EMAILS must list at least one valid email address");
+  if (
+    !globalAllowed.length ||
+    globalAllowed.some((email) => !EMAIL_RE.test(email.trim()))
+  ) {
+    errors.push(
+      "AUTH_ALLOWED_EMAILS must list at least one valid email address",
+    );
   }
   const seen = new Set<string>();
   for (const c of list) {
@@ -168,58 +195,97 @@ export function validateClients(
     if (seen.has(c.id)) errors.push(`${where}: duplicate id`);
     seen.add(c.id);
     if (!c.name?.trim()) errors.push(`${where}: name is required`);
-    if (c.type !== "public" && c.type !== "confidential") errors.push(`${where}: type must be public|confidential`);
-    if (!c.redirectUris?.length) errors.push(`${where}: at least one redirect URI is required`);
-    for (const uri of [...(c.redirectUris ?? []), ...(c.postLogoutRedirectUris ?? [])]) {
+    if (c.type !== "public" && c.type !== "confidential")
+      errors.push(`${where}: type must be public|confidential`);
+    if (!c.redirectUris?.length)
+      errors.push(`${where}: at least one redirect URI is required`);
+    for (const uri of [
+      ...(c.redirectUris ?? []),
+      ...(c.postLogoutRedirectUris ?? []),
+    ]) {
       const e = validateRedirectUri(uri);
       if (e) errors.push(`${where}: ${e}`);
     }
     for (const email of c.allowedEmails ?? []) {
       if (!emailAllowed(email, globalAllowed)) {
-        errors.push(`${where}: ${email} is not in AUTH_ALLOWED_EMAILS (per-client lists can only narrow)`);
+        errors.push(
+          `${where}: ${email} is not in AUTH_ALLOWED_EMAILS (per-client lists can only narrow)`,
+        );
       }
     }
     for (const email of c.extraAllowedEmails ?? []) {
-      if (!EMAIL_RE.test(email.trim())) errors.push(`${where}: extraAllowedEmails entry is not an email address`);
+      if (!EMAIL_RE.test(email.trim()))
+        errors.push(
+          `${where}: extraAllowedEmails entry is not an email address`,
+        );
       else if (emailAllowed(email, globalAllowed)) {
-        errors.push(`${where}: an extraAllowedEmails entry is already globally allowed (use allowedEmails)`);
+        errors.push(
+          `${where}: an extraAllowedEmails entry is already globally allowed (use allowedEmails)`,
+        );
       }
     }
     for (const s of c.scopes ?? []) {
-      if (!(DEFAULT_SCOPES as readonly string[]).includes(s)) errors.push(`${where}: unsupported scope ${s}`);
+      if (!(DEFAULT_SCOPES as readonly string[]).includes(s))
+        errors.push(`${where}: unsupported scope ${s}`);
     }
     for (const r of c.resources ?? []) {
-      if (!resources.some((x) => x.identifier === r)) errors.push(`${where}: resource ${r} is not configured`);
+      if (!resources.some((x) => x.identifier === r))
+        errors.push(`${where}: resource ${r} is not configured`);
     }
   }
   const seenResources = new Set<string>();
   for (const r of resources) {
     const where = `resource "${r.identifier}"`;
-    if (seenResources.has(r.identifier)) errors.push(`${where}: duplicate identifier`);
+    if (seenResources.has(r.identifier))
+      errors.push(`${where}: duplicate identifier`);
     seenResources.add(r.identifier);
     let u: URL | null = null;
     try {
       u = new URL(r.identifier);
     } catch {}
-    if (!u || u.protocol !== "https:" || u.hash || r.identifier.includes("#")) errors.push(`${where}: identifier must be an absolute https URL without a fragment`);
+    if (!u || u.protocol !== "https:" || u.hash || r.identifier.includes("#"))
+      errors.push(
+        `${where}: identifier must be an absolute https URL without a fragment`,
+      );
     if (!r.name?.trim()) errors.push(`${where}: name is required`);
-    if (!Number.isInteger(r.accessTokenTtl) || r.accessTokenTtl < 60 || r.accessTokenTtl > 3600) errors.push(`${where}: accessTokenTtl must be 60..3600 seconds`);
+    if (
+      !Number.isInteger(r.accessTokenTtl) ||
+      r.accessTokenTtl < 60 ||
+      r.accessTokenTtl > 3600
+    )
+      errors.push(`${where}: accessTokenTtl must be 60..3600 seconds`);
   }
-  if (errors.length) throw new Error(`Invalid client config:\n- ${errors.join("\n- ")}`);
+  if (errors.length)
+    throw new Error(`Invalid client config:\n- ${errors.join("\n- ")}`);
 }
 
 /** Effective allowlist for a client (normalized): the (narrowed) global list plus its extras. */
-export function clientAllowedEmails(c: ClientConfig, globalAllowed: readonly string[]): string[] {
+export function clientAllowedEmails(
+  c: ClientConfig,
+  globalAllowed: readonly string[],
+): string[] {
   const global = globalAllowed.map(normalizeEmail);
-  const base = c.allowedEmails ? c.allowedEmails.map(normalizeEmail).filter((e) => emailAllowed(e, global)) : global;
-  const extra = (c.extraAllowedEmails ?? []).map(normalizeEmail).filter((e) => !base.includes(e));
+  const base = c.allowedEmails
+    ? c.allowedEmails.map(normalizeEmail).filter((e) => emailAllowed(e, global))
+    : global;
+  const extra = (c.extraAllowedEmails ?? [])
+    .map(normalizeEmail)
+    .filter((e) => !base.includes(e));
   return [...base, ...extra];
 }
 
 /** Enabled clients that admit this address through `extraAllowedEmails`. */
-export function clientsAdmittingExtra(email: string | null | undefined, list: readonly ClientConfig[]): ClientConfig[] {
+export function clientsAdmittingExtra(
+  email: string | null | undefined,
+  list: readonly ClientConfig[],
+): ClientConfig[] {
   if (!email) return [];
-  return list.filter((c) => c.enabled !== false && c.extraAllowedEmails?.length && emailAllowed(email, c.extraAllowedEmails));
+  return list.filter(
+    (c) =>
+      c.enabled !== false &&
+      c.extraAllowedEmails?.length &&
+      emailAllowed(email, c.extraAllowedEmails),
+  );
 }
 
 /**
@@ -227,6 +293,13 @@ export function clientsAdmittingExtra(email: string | null | undefined, list: re
  * people some enabled client admits as an extra (who are then limited to that client by the
  * per-client allowlist checks).
  */
-export function emailAllowedAnywhere(email: string | null | undefined, globalAllowed: readonly string[], list: readonly ClientConfig[]): boolean {
-  return emailAllowed(email, globalAllowed) || clientsAdmittingExtra(email, list).length > 0;
+export function emailAllowedAnywhere(
+  email: string | null | undefined,
+  globalAllowed: readonly string[],
+  list: readonly ClientConfig[],
+): boolean {
+  return (
+    emailAllowed(email, globalAllowed) ||
+    clientsAdmittingExtra(email, list).length > 0
+  );
 }

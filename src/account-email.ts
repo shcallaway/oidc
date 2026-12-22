@@ -1,4 +1,5 @@
 import type { Pool } from "pg";
+
 import { normalizeEmail } from "./clients";
 
 /**
@@ -11,8 +12,12 @@ export function idTokenEmail(idToken: unknown): string | null {
   const part = idToken.split(".")[1];
   if (!part) return null;
   try {
-    const claims = JSON.parse(Buffer.from(part, "base64url").toString("utf8")) as { email?: unknown };
-    return typeof claims.email === "string" && claims.email.includes("@") ? normalizeEmail(claims.email) : null;
+    const claims = JSON.parse(
+      Buffer.from(part, "base64url").toString("utf8"),
+    ) as { email?: unknown };
+    return typeof claims.email === "string" && claims.email.includes("@")
+      ? normalizeEmail(claims.email)
+      : null;
   } catch {
     return null;
   }
@@ -23,7 +28,9 @@ export function idTokenEmail(idToken: unknown): string | null {
  * Idempotent: only rows whose email is still null are touched, and nothing else is written.
  * A row with no usable token stays null (the page shows "Google account" until its next sign-in).
  */
-export async function backfillAccountEmails(pool: Pool): Promise<{ filled: number; skipped: number }> {
+export async function backfillAccountEmails(
+  pool: Pool,
+): Promise<{ filled: number; skipped: number }> {
   const { rows } = await pool.query<{ id: string; idToken: string }>(
     `SELECT "id", "idToken" FROM "account" WHERE "providerId" = 'google' AND "email" IS NULL AND "idToken" IS NOT NULL`,
   );
@@ -31,7 +38,10 @@ export async function backfillAccountEmails(pool: Pool): Promise<{ filled: numbe
   for (const row of rows) {
     const email = idTokenEmail(row.idToken);
     if (!email) continue;
-    await pool.query(`UPDATE "account" SET "email" = $1 WHERE "id" = $2 AND "email" IS NULL`, [email, row.id]);
+    await pool.query(
+      `UPDATE "account" SET "email" = $1 WHERE "id" = $2 AND "email" IS NULL`,
+      [email, row.id],
+    );
     filled++;
   }
   return { filled, skipped: rows.length - filled };

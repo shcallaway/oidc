@@ -1,4 +1,5 @@
 import type { Pool } from "pg";
+
 import { clientIp } from "./client-ip";
 
 export type AuditEvent =
@@ -64,12 +65,30 @@ export function createAudit(pool: Pool) {
     try {
       await pool.query(
         `INSERT INTO audit_log (event, email, user_id, client_id, ip, user_agent, detail) VALUES ($1,$2,$3,$4,$5,$6,$7::jsonb)`,
-        [e.event, e.email ?? null, e.userId ?? null, e.clientId ?? null, e.ip ?? null, (e.userAgent ?? "").slice(0, 300) || null, JSON.stringify(e.detail ?? {})],
+        [
+          e.event,
+          e.email ?? null,
+          e.userId ?? null,
+          e.clientId ?? null,
+          e.ip ?? null,
+          (e.userAgent ?? "").slice(0, 300) || null,
+          JSON.stringify(e.detail ?? {}),
+        ],
       );
     } catch (err) {
-      console.error("audit write failed", err instanceof Error ? err.message : err);
+      console.error(
+        "audit write failed",
+        err instanceof Error ? err.message : err,
+      );
     }
-    console.log(JSON.stringify({ audit: e.event, email: e.email ?? undefined, client: e.clientId ?? undefined, ...(e.detail ?? {}) }));
+    console.log(
+      JSON.stringify({
+        audit: e.event,
+        email: e.email ?? undefined,
+        client: e.clientId ?? undefined,
+        ...(e.detail ?? {}),
+      }),
+    );
   };
 }
 

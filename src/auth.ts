@@ -1,15 +1,25 @@
+import { createHash, timingSafeEqual } from "node:crypto";
+
+import { oauthProvider } from "@better-auth/oauth-provider";
 import { betterAuth } from "better-auth";
 import { APIError } from "better-auth/api";
 import { jwt, magicLink } from "better-auth/plugins";
-import { oauthProvider } from "@better-auth/oauth-provider";
 import type { Pool } from "pg";
-import { createHash, timingSafeEqual } from "node:crypto";
-import { DEFAULT_SCOPES, clientsAdmittingExtra, emailAllowed, emailAllowedAnywhere, mailboxKey, normalizeEmail, type ClientConfig } from "./clients";
-import type { Config } from "./config";
+
+import { idTokenEmail } from "./account-email";
 import { requestIp, type Audit } from "./audit";
 import { CLIENT_IP_HEADER } from "./client-ip";
+import {
+  DEFAULT_SCOPES,
+  clientsAdmittingExtra,
+  emailAllowed,
+  emailAllowedAnywhere,
+  mailboxKey,
+  normalizeEmail,
+  type ClientConfig,
+} from "./clients";
+import type { Config } from "./config";
 import { accountChangeEmail, magicLinkEmail, type EmailSender } from "./email";
-import { idTokenEmail } from "./account-email";
 
 export interface AuthDeps {
   config: Config;
@@ -52,8 +62,10 @@ export function createAuth(deps: AuthDeps) {
   const { config, pool, clients, audit } = deps;
   // Global list, or an extra admitted by some client (then limited to that client by the
   // per-client allowlist at authorize and token time).
-  const isAllowed = (email: string | null | undefined) => emailAllowedAnywhere(email, deps.globalAllowed, clients);
-  const isGlobal = (email: string | null | undefined) => emailAllowed(email, deps.globalAllowed);
+  const isAllowed = (email: string | null | undefined) =>
+    emailAllowedAnywhere(email, deps.globalAllowed, clients);
+  const isGlobal = (email: string | null | undefined) =>
+    emailAllowed(email, deps.globalAllowed);
   /**
    * A Google profile email as stored on a new or implicitly linked user: the globally allowed
    * spelling of the same Gmail mailbox, else the profile email unchanged. Other Google accounts
@@ -66,16 +78,44 @@ export function createAuth(deps: AuthDeps) {
     return normalizeEmail(match ?? email);
   };
   /** Best-effort notice to the user's address; its failure never blocks the change. */
-  const notifyAccountChange = async (userId: string, kind: "linked" | "unlinked", accountEmail: string | null, headers: Headers | undefined) => {
+  const notifyAccountChange = async (
+    userId: string,
+    kind: "linked" | "unlinked",
+    accountEmail: string | null,
+    headers: Headers | undefined,
+  ) => {
     const ip = headers ? requestIp(headers) : null;
     let notified = false;
     try {
-      const to = (await pool.query<{ email: string }>(`SELECT "email" FROM "user" WHERE "id" = $1`, [userId])).rows[0]?.email;
-      if (to && deps.email) notified = (await deps.email.send(accountChangeEmail(config.brand.name, to, { kind, accountEmail, at: new Date(), ip }))).ok;
+      const to = (
+        await pool.query<{ email: string }>(
+          `SELECT "email" FROM "user" WHERE "id" = $1`,
+          [userId],
+        )
+      ).rows[0]?.email;
+      if (to && deps.email)
+        notified = (
+          await deps.email.send(
+            accountChangeEmail(config.brand.name, to, {
+              kind,
+              accountEmail,
+              at: new Date(),
+              ip,
+            }),
+          )
+        ).ok;
     } catch {}
-    await audit({ event: kind === "linked" ? "account_linked" : "account_unlinked", email: accountEmail, userId, ip, userAgent: headers?.get("user-agent"), detail: { notified } });
+    await audit({
+      event: kind === "linked" ? "account_linked" : "account_unlinked",
+      email: accountEmail,
+      userId,
+      ip,
+      userAgent: headers?.get("user-agent"),
+      detail: { notified },
+    });
   };
-  const clientName = (id: string | null) => (id ? clients.find((c) => c.id === id)?.name ?? null : null);
+  const clientName = (id: string | null) =>
+    id ? (clients.find((c) => c.id === id)?.name ?? null) : null;
 
   // Per-email throttle on top of better-auth's per-IP limits: protects the inbox.
   const sends = new Map<string, number[]>();
@@ -84,12 +124,23 @@ export function createAuth(deps: AuthDeps) {
   const stepUpSeconds = stepUpMaxAgeSeconds(config);
 
   /** Enforce the per-client allowlist (stored in client metadata) at token issuance. */
-  const enforceClientAllowlist = (user: { email?: string | null } | null | undefined, metadata?: Record<string, any>) => {
+  const enforceClientAllowlist = (
+    user: { email?: string | null } | null | undefined,
+    metadata?: Record<string, any>,
+  ) => {
     if (!user) return;
     const list: unknown = metadata?.allowedEmails;
     if (!Array.isArray(list)) return; // unmanaged client (none exist: DCR is off)
-    if (!emailAllowed(user.email, list.map((e) => String(e)))) {
-      throw new APIError("FORBIDDEN", { error: "access_denied", error_description: "user is not allowed for this client" });
+    if (
+      !emailAllowed(
+        user.email,
+        list.map((e) => String(e)),
+      )
+    ) {
+      throw new APIError("FORBIDDEN", {
+        error: "access_denied",
+        error_description: "user is not allowed for this client",
+      });
     }
   };
 
@@ -113,14 +164,19 @@ export function createAuth(deps: AuthDeps) {
       // Exact string match only (no loopback port wildcarding).
       validateRedirectUri: (uri, registered) => registered.includes(uri),
       // The local demo is a web client. Allow its exact loopback issuer origin only.
-      allowInsecureRedirectUri: (url) => !config.production && url.origin === config.publicUrl,
+      allowInsecureRedirectUri: (url) =>
+        !config.production && url.origin === config.publicUrl,
       codeExpiresIn: 300,
       // Protected resources (configured registry). A request with `resource=<identifier>`
       // gets a JWT access token (aud = identifier) the API verifies against our JWKS; without
       // one the access token stays opaque. The registry is the source of truth, so boot
       // overwrites any edited rows, and only clients with configured `resources` (
       // synced into oauthClientResource) may request a resource.
-      resources: config.registry.resources.map((r) => ({ identifier: r.identifier, name: r.name, accessTokenTtl: r.accessTokenTtl })),
+      resources: config.registry.resources.map((r) => ({
+        identifier: r.identifier,
+        name: r.name,
+        accessTokenTtl: r.accessTokenTtl,
+      })),
       resourceSeedMode: "overwrite",
       enforcePerClientResources: true,
       accessTokenExpiresIn: 3600,
@@ -134,7 +190,8 @@ export function createAuth(deps: AuthDeps) {
       refreshTokenReuseInterval: 60,
       storeClientSecret: {
         hash: (s: string) => hashClientSecret(s),
-        verify: (s: string, stored: string) => safeEqual(hashClientSecret(s), stored),
+        verify: (s: string, stored: string) =>
+          safeEqual(hashClientSecret(s), stored),
       },
       customIdTokenClaims: ({ user, metadata, scopes }) => {
         enforceClientAllowlist(user, metadata);
@@ -177,29 +234,70 @@ export function createAuth(deps: AuthDeps) {
           const norm = normalizeEmail(email);
           if (!isAllowed(norm)) {
             // Same response as success: don't reveal the allowlist.
-            await audit({ event: "magic_link_denied", email: norm, clientId, ip, detail: { reason: "not_allowlisted" } });
+            await audit({
+              event: "magic_link_denied",
+              email: norm,
+              clientId,
+              ip,
+              detail: { reason: "not_allowlisted" },
+            });
             return;
           }
           // A client-specific extra only gets a link for a sign-in that started at a client
           // that admits them (never a bare sign-in at the service or for another app).
-          if (!isGlobal(norm) && !clientsAdmittingExtra(norm, clients).some((c) => c.id === clientId)) {
-            await audit({ event: "magic_link_denied", email: norm, clientId, ip, detail: { reason: "not_allowlisted_for_client" } });
+          if (
+            !isGlobal(norm) &&
+            !clientsAdmittingExtra(norm, clients).some((c) => c.id === clientId)
+          ) {
+            await audit({
+              event: "magic_link_denied",
+              email: norm,
+              clientId,
+              ip,
+              detail: { reason: "not_allowlisted_for_client" },
+            });
             return;
           }
           const now = Date.now();
-          const recent = (sends.get(norm) ?? []).filter((t) => now - t < SEND_WINDOW_MS);
+          const recent = (sends.get(norm) ?? []).filter(
+            (t) => now - t < SEND_WINDOW_MS,
+          );
           if (recent.length >= MAX_SENDS) {
-            await audit({ event: "magic_link_denied", email: norm, clientId, ip, detail: { reason: "throttled" } });
-            throw new APIError("TOO_MANY_REQUESTS", { message: "Too many sign-in emails. Try again in a few minutes." });
+            await audit({
+              event: "magic_link_denied",
+              email: norm,
+              clientId,
+              ip,
+              detail: { reason: "throttled" },
+            });
+            throw new APIError("TOO_MANY_REQUESTS", {
+              message: "Too many sign-in emails. Try again in a few minutes.",
+            });
           }
           recent.push(now);
           sends.set(norm, recent);
-          const res = await sender.send(magicLinkEmail(config.brand.name, norm, url, clientName(clientId)));
+          const res = await sender.send(
+            magicLinkEmail(config.brand.name, norm, url, clientName(clientId)),
+          );
           if (!res.ok) {
-            await audit({ event: "magic_link_failed", email: norm, clientId, ip, detail: { error: res.error } });
-            throw new APIError("BAD_GATEWAY", { message: "Couldn't send the email. Try again shortly." });
+            await audit({
+              event: "magic_link_failed",
+              email: norm,
+              clientId,
+              ip,
+              detail: { error: res.error },
+            });
+            throw new APIError("BAD_GATEWAY", {
+              message: "Couldn't send the email. Try again shortly.",
+            });
           }
-          await audit({ event: "magic_link_sent", email: norm, clientId, ip, detail: { messageId: res.id } });
+          await audit({
+            event: "magic_link_sent",
+            email: norm,
+            clientId,
+            ip,
+            detail: { messageId: res.id },
+          });
         },
       }),
     );
@@ -227,9 +325,14 @@ export function createAuth(deps: AuthDeps) {
             overrideUserInfoOnSignIn: false,
             mapProfileToUser: (profile: any) => {
               if (profile.email_verified !== true) {
-                throw new APIError("FORBIDDEN", { message: "Google email is not verified" });
+                throw new APIError("FORBIDDEN", {
+                  message: "Google email is not verified",
+                });
               }
-              if (typeof profile.email !== "string") throw new APIError("FORBIDDEN", { message: "Google account has no email" });
+              if (typeof profile.email !== "string")
+                throw new APIError("FORBIDDEN", {
+                  message: "Google account has no email",
+                });
               // Who may sign in is decided elsewhere: an existing Google row resolves to its user by
               // Google `sub`, a new link goes through user.validateUserInfo, and a profile with no row
               // can only create a user if its email is allowlisted (user.create.before). Here the
@@ -243,12 +346,20 @@ export function createAuth(deps: AuthDeps) {
     account: {
       // The login's own email (Google profile), shown on the Account page. Filled from the id_token
       // by the account hooks below and the boot backfill; never used to decide who may sign in.
-      additionalFields: { email: { type: "string", required: false, input: false } },
+      additionalFields: {
+        email: { type: "string", required: false, input: false },
+      },
       // updateUserInfoOnLink off: linking another Google account must not touch name or picture.
       // allowDifferentEmails: the Account page links Google accounts with another email;
       // user.validateUserInfo below limits that to globally allowed users. The last login can't be
       // removed (allowUnlinkingAll off), and the Hono guard in app.ts fronts link/unlink.
-      accountLinking: { enabled: true, trustedProviders: ["google", "magic-link"], updateUserInfoOnLink: false, allowDifferentEmails: true, allowUnlinkingAll: false },
+      accountLinking: {
+        enabled: true,
+        trustedProviders: ["google", "magic-link"],
+        updateUserInfoOnLink: false,
+        allowDifferentEmails: true,
+        allowUnlinkingAll: false,
+      },
     },
     session: {
       expiresIn: 7 * 86400,
@@ -263,9 +374,17 @@ export function createAuth(deps: AuthDeps) {
         // Linking a Google account to a user. Same email as the user (the implicit link a friend or a
         // Gmail spelling gets) needs an allowed user; a DIFFERENT email is the Account page flow and
         // is only for the primary user. A Google account already on another user is refused by better-auth.
-        const target = await ctx.context.internalAdapter.findUserById(user.id ?? "");
-        const same = !!target && normalizeEmail(user.email ?? "") === normalizeEmail(target.email);
-        if (target && ((same && isAllowed(target.email)) || isGlobal(target.email))) return;
+        const target = await ctx.context.internalAdapter.findUserById(
+          user.id ?? "",
+        );
+        const same =
+          !!target &&
+          normalizeEmail(user.email ?? "") === normalizeEmail(target.email);
+        if (
+          target &&
+          ((same && isAllowed(target.email)) || isGlobal(target.email))
+        )
+          return;
         await audit({
           event: "account_link_denied",
           email: user.email ? normalizeEmail(user.email) : null,
@@ -273,7 +392,10 @@ export function createAuth(deps: AuthDeps) {
           ip: ctx.request ? requestIp(ctx.request.headers) : null,
           detail: { reason: "not_primary_user" },
         });
-        return { error: "link_not_permitted", errorDescription: "This Google account can't be linked." };
+        return {
+          error: "link_not_permitted",
+          errorDescription: "This Google account can't be linked.",
+        };
       },
     },
     rateLimit: {
@@ -330,15 +452,26 @@ export function createAuth(deps: AuthDeps) {
       account: {
         create: {
           before: async (account: Record<string, any>) => {
-            const email = account.providerId === "google" ? idTokenEmail(account.idToken) : null;
+            const email =
+              account.providerId === "google"
+                ? idTokenEmail(account.idToken)
+                : null;
             return { data: email ? { ...account, email } : account };
           },
           // A second row on a user is a link (the first row is the sign-up itself).
           after: async (account: Record<string, any>, ctx) => {
             if (account.providerId !== "google") return;
-            const { rows } = await pool.query<{ n: string }>(`SELECT count(*) AS n FROM "account" WHERE "userId" = $1`, [account.userId]);
+            const { rows } = await pool.query<{ n: string }>(
+              `SELECT count(*) AS n FROM "account" WHERE "userId" = $1`,
+              [account.userId],
+            );
             if (Number(rows[0]?.n ?? 0) < 2) return;
-            await notifyAccountChange(account.userId, "linked", (account.email as string | null) ?? idTokenEmail(account.idToken), ctx?.request?.headers);
+            await notifyAccountChange(
+              account.userId,
+              "linked",
+              (account.email as string | null) ?? idTokenEmail(account.idToken),
+              ctx?.request?.headers,
+            );
           },
         },
         update: {
@@ -351,28 +484,56 @@ export function createAuth(deps: AuthDeps) {
           before: async (account: Record<string, any>, ctx) => {
             await pool.query(
               `INSERT INTO account_unlink_journal (account_row_id, user_id, provider_id, account_id, email, account_created_at, ip) VALUES ($1,$2,$3,$4,$5,$6,$7)`,
-              [account.id, account.userId, account.providerId, account.accountId, account.email ?? null, account.createdAt ?? null, ctx?.request ? requestIp(ctx.request.headers) : null],
+              [
+                account.id,
+                account.userId,
+                account.providerId,
+                account.accountId,
+                account.email ?? null,
+                account.createdAt ?? null,
+                ctx?.request ? requestIp(ctx.request.headers) : null,
+              ],
             );
           },
           after: async (account: Record<string, any>, ctx) => {
-            await notifyAccountChange(account.userId, "unlinked", (account.email as string | null) ?? null, ctx?.request?.headers);
+            await notifyAccountChange(
+              account.userId,
+              "unlinked",
+              (account.email as string | null) ?? null,
+              ctx?.request?.headers,
+            );
           },
         },
       },
       session: {
         create: {
           before: async (session, ctx) => {
-            const user = ctx ? await ctx.context.internalAdapter.findUserById(session.userId) : null;
+            const user = ctx
+              ? await ctx.context.internalAdapter.findUserById(session.userId)
+              : null;
             if (!user || !isAllowed(user.email)) {
-              await audit({ event: "sign_in_denied", email: user?.email ?? null, userId: session.userId, detail: { reason: "not_allowlisted_session", path: ctx?.path } });
-              throw new APIError("FORBIDDEN", { message: "This email isn't allowed to sign in." });
+              await audit({
+                event: "sign_in_denied",
+                email: user?.email ?? null,
+                userId: session.userId,
+                detail: { reason: "not_allowlisted_session", path: ctx?.path },
+              });
+              throw new APIError("FORBIDDEN", {
+                message: "This email isn't allowed to sign in.",
+              });
             }
             return { data: session };
           },
           after: async (session, ctx) => {
-            const user = ctx ? await ctx.context.internalAdapter.findUserById(session.userId) : null;
+            const user = ctx
+              ? await ctx.context.internalAdapter.findUserById(session.userId)
+              : null;
             const path = ctx?.path ?? "";
-            const method = path.includes("magic-link") ? "magic_link" : path.includes("callback") ? "google" : path;
+            const method = path.includes("magic-link")
+              ? "magic_link"
+              : path.includes("callback")
+                ? "google"
+                : path;
             await audit({
               event: "sign_in",
               email: user?.email ?? null,

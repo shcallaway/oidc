@@ -12,6 +12,7 @@
 import { existsSync, readFileSync, writeFileSync } from "node:fs";
 import { createRequire } from "node:module";
 import { join } from "node:path";
+
 import { htmlCss } from "@shcallaway/gui/html";
 
 const require = createRequire(import.meta.url);
@@ -19,7 +20,9 @@ const root = join(import.meta.dir, "..");
 const pub = join(root, "public");
 const check = process.argv.includes("--check");
 
-const tokens = JSON.parse(readFileSync(require.resolve("@shcallaway/gui/tokens.json"), "utf8")) as {
+const tokens = JSON.parse(
+  readFileSync(require.resolve("@shcallaway/gui/tokens.json"), "utf8"),
+) as {
   colorHex: { light: Record<string, string> };
   radiusPx: Record<string, number>;
 };
@@ -30,7 +33,11 @@ const favicon = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 32 32"><re
 /** `#rrggbbaa` composited over an opaque `#rrggbb`, as `#rrggbb` (mail clients ignore alpha hex). */
 function over(fg: string, bg: string) {
   const a = Number.parseInt(fg.slice(7, 9) || "ff", 16) / 255;
-  const ch = (i: number) => Math.round(Number.parseInt(fg.slice(i, i + 2), 16) * a + Number.parseInt(bg.slice(i, i + 2), 16) * (1 - a));
+  const ch = (i: number) =>
+    Math.round(
+      Number.parseInt(fg.slice(i, i + 2), 16) * a +
+        Number.parseInt(bg.slice(i, i + 2), 16) * (1 - a),
+    );
   return `#${[1, 3, 5].map((i) => ch(i).toString(16).padStart(2, "0")).join("")}`;
 }
 const light = tokens.colorHex.light;
@@ -52,7 +59,8 @@ const stale: string[] = [];
 function emit(name: string, body: string) {
   const path = join(pub, name);
   if (check) {
-    if (!existsSync(path) || readFileSync(path, "utf8") !== body) stale.push(name);
+    if (!existsSync(path) || readFileSync(path, "utf8") !== body)
+      stale.push(name);
   } else writeFileSync(path, body);
 }
 emit("gui.css", css);
@@ -60,12 +68,15 @@ emit("favicon.svg", favicon);
 {
   const path = join(root, "src", "email-theme.generated.ts");
   if (check) {
-    if (!existsSync(path) || readFileSync(path, "utf8") !== emailTheme) stale.push("src/email-theme.generated.ts");
+    if (!existsSync(path) || readFileSync(path, "utf8") !== emailTheme)
+      stale.push("src/email-theme.generated.ts");
   } else writeFileSync(path, emailTheme);
 }
 if (check) {
   if (stale.length) {
-    console.error(`stale UI assets: ${stale.join(", ")}. Run \`bun run build:ui\` and commit the result.`);
+    console.error(
+      `stale UI assets: ${stale.join(", ")}. Run \`bun run build:ui\` and commit the result.`,
+    );
     process.exit(1);
   }
   console.log("UI assets are up to date.");

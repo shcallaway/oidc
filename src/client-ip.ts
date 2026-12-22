@@ -12,7 +12,11 @@ import { isIP } from "node:net";
 export function clientIp(headers: Headers): string | null {
   const real = headers.get("x-real-ip")?.trim();
   if (real) return isIP(real) ? real : null;
-  const last = (headers.get("x-forwarded-for") ?? "").split(",").map((hop) => hop.trim()).filter(Boolean).at(-1);
+  const last = (headers.get("x-forwarded-for") ?? "")
+    .split(",")
+    .map((hop) => hop.trim())
+    .filter(Boolean)
+    .at(-1);
   return last && isIP(last) ? last : null;
 }
 
