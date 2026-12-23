@@ -150,13 +150,20 @@ export function loadRegistry(env: Record<string, string | undefined>) {
     ["clients", "resources", "tailnetNodes"],
   );
   const clients = parseClients(config.clients, "AUTH_CLIENTS_JSON", true);
-  if (env.AUTH_CLIENTS_EXTRA_JSON !== undefined) {
-    const extra = parseRegistry(
-      env.AUTH_CLIENTS_EXTRA_JSON,
-      "AUTH_CLIENTS_EXTRA_JSON",
-      ["clients"],
-    );
-    clients.push(...parseClients(extra.clients, "AUTH_CLIENTS_EXTRA_JSON"));
+  // Additive sources: AUTH_CLIENTS_EXTRA_JSON and any AUTH_CLIENTS_EXTRA_JSON_<NAME>,
+  // so one app can add a client without reading or rewriting another's entry.
+  const extraSources = Object.keys(env)
+    .filter(
+      (key) =>
+        key === "AUTH_CLIENTS_EXTRA_JSON" ||
+        key.startsWith("AUTH_CLIENTS_EXTRA_JSON_"),
+    )
+    .toSorted();
+  for (const source of extraSources) {
+    const raw = env[source];
+    if (raw === undefined) continue;
+    const extra = parseRegistry(raw, source, ["clients"]);
+    clients.push(...parseClients(extra.clients, source));
   }
   if (config.resources !== undefined && !Array.isArray(config.resources))
     throw new Error("AUTH_CLIENTS_JSON.resources must be an array");
