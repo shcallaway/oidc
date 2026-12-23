@@ -158,7 +158,7 @@ export function loadRegistry(env: Record<string, string | undefined>) {
         key === "AUTH_CLIENTS_EXTRA_JSON" ||
         key.startsWith("AUTH_CLIENTS_EXTRA_JSON_"),
     )
-    .sort();
+    .toSorted();
   for (const source of extraSources) {
     const raw = env[source];
     if (raw === undefined) continue;
