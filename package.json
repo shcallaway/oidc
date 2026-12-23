@@ -22,7 +22,7 @@
     "pg": "^8.23.1"
   },
   "devDependencies": {
-    "@shcallaway/gui": "https://github.com/shcallaway/gui/releases/download/v4.0.0-next.21/shcallaway-gui-4.0.0-next.21.tgz",
+    "@shcallaway/gui": "https://github.com/shcallaway/gui/releases/download/v4.0.0-next.22/shcallaway-gui-4.0.0-next.22.tgz",
     "@shcallaway/lint": "https://github.com/shcallaway/lint/releases/download/v0.5.0/shcallaway-lint-0.5.0.tgz",
     "@types/bun": "latest",
     "@types/pg": "^8.15.0",
