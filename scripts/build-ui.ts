@@ -7,7 +7,7 @@
  *   src/email-theme.generated.ts   the same tokens as plain hex for the emails (mail clients cannot read CSS variables)
  *
  * `bun run build:ui` writes them; `bun run check:ui` (CI) fails when they are stale.
- * public/style.css is the only hand-written stylesheet and uses tokens only.
+ * The app has no hand-written stylesheet.
  */
 import { existsSync, readFileSync, writeFileSync } from "node:fs";
 import { createRequire } from "node:module";
