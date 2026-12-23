@@ -42,7 +42,7 @@ Copy [`.env.example`](.env.example) for a non-demo deployment. Configuration is 
 | `AUTH_LEGACY_ORIGIN` | Optional former HTTPS origin. `/` and `/sign-in` redirect without their query; discovery, JWKS and OAuth endpoints return `410` on the former host. Configure clients with `PUBLIC_URL`, never the legacy origin. |
 | `DATABASE_URL`, `BETTER_AUTH_SECRET` | Required Postgres URL and a persistent server secret of at least 32 characters. Generate the secret with `openssl rand -hex 32`. |
 | `AUTH_CLIENTS_JSON` | Required JSON object. See [`clients.example.json`](clients.example.json) and the [registry guide](docs/integration.md#register-an-app). |
-| `AUTH_CLIENTS_EXTRA_JSON` | Optional JSON object containing only `clients`, an array of additional entries with the same schema as the primary registry. |
+| `AUTH_CLIENTS_EXTRA_JSON`, `AUTH_CLIENTS_EXTRA_JSON_<NAME>` | Optional JSON objects containing only `clients`, an array of additional entries with the same schema as the primary registry. Every matching variable is merged; a duplicate client ID fails startup. |
 | `AUTH_ALLOWED_EMAILS` | Required comma-separated list of global email addresses. Use one if you want a single primary account. |
 | `AUTH_TAILNET_SUFFIX` | Required when the registry has tailnet nodes. Comma-separated DNS suffixes to mirror callbacks onto. |
 | `CLIENT_SECRET_<ID>` | Required per confidential client; uppercase with hyphens replaced by underscores. Set the same value on the client. |
