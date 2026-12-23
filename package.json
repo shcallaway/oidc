@@ -22,8 +22,8 @@
     "pg": "^8.23.1"
   },
   "devDependencies": {
-    "@shcallaway/gui": "https://github.com/shcallaway/gui/releases/download/v4.0.0-next.8/shcallaway-gui-4.0.0-next.8.tgz",
-    "@shcallaway/lint": "https://github.com/shcallaway/lint/releases/download/v0.4.0/shcallaway-lint-0.4.0.tgz",
+    "@shcallaway/gui": "https://github.com/shcallaway/gui/releases/download/v4.0.0-next.18/shcallaway-gui-4.0.0-next.18.tgz",
+    "@shcallaway/lint": "https://github.com/shcallaway/lint/releases/download/v0.5.0/shcallaway-lint-0.5.0.tgz",
     "@types/bun": "latest",
     "@types/pg": "^8.15.0",
     "typescript": "7.1.2"
