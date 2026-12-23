@@ -20,7 +20,7 @@ type Shell = "card" | "page";
 
 /**
  * One document shell for every page. Styling is gui's /html stylesheet (`/assets/gui.css`, generated
- * by scripts/build-ui.ts from @shcallaway/gui) plus `style.css` (tokens only). The CSP allows only
+ * by scripts/build-ui.ts from @shcallaway/gui) and nothing else: the app ships no CSS of its own. The CSP allows only
  * same-origin styles and scripts, so nothing is inlined.
  *
  * `card` = a centred card (AuthScreen / gui's consent dialog); `page` = top bar + narrow column
@@ -47,7 +47,7 @@ ${body}
       : `<main class="gui-center">
 <div class="gui-dialog"><div class="gui-card gui-dialog-card"${opts.wide === true ? " data-wide" : ""}>
 ${body}
-<p class="auth-foot">${esc(brand.name)} · ${esc(brand.host)}</p>
+<p class="gui-hint">${esc(brand.name)} · ${esc(brand.host)}</p>
 </div></div>
 </main>`;
   return `<!doctype html>
@@ -59,7 +59,6 @@ ${body}
 <meta name="color-scheme" content="light dark">
 <title>${esc(title)}</title>
 <link rel="stylesheet" href="/assets/gui.css">
-<link rel="stylesheet" href="/assets/style.css">
 <link rel="icon" href="/assets/favicon.svg" type="image/svg+xml">
 </head>
 <body>
@@ -74,10 +73,10 @@ ${opts.script === true ? `<script src="/assets/app.js" defer></script>` : ""}
 
 /** AuthScreen header: brand mark, centred title, optional description. */
 const authHead = (title: string, description?: string) =>
-  `<header class="auth-head"><span class="auth-mark" aria-hidden="true">S</span><h1>${title}</h1>${hasText(description) ? `<p>${description}</p>` : ""}</header>`;
+  `<header class="gui-stack"><h1>${title}</h1>${hasText(description) ? `<p>${description}</p>` : ""}</header>`;
 
 /** Google's own multicolour mark (brand asset, keeps its colours in both themes). */
-const GOOGLE_ICON = `<img class="gicon" src="/assets/google.svg" alt="" width="20" height="20">`;
+const GOOGLE_ICON = `<img src="/assets/google.svg" alt="" width="20" height="20">`;
 
 export interface SignInPageOpts {
   appName: string | null;
@@ -132,21 +131,21 @@ export function signInPage(brand: Brand, o: SignInPageOpts) {
     : "Sign in";
   const err = errorText(o.error);
   const google = o.googleEnabled
-    ? `<button class="gui-btn auth-btn" data-variant="outline" id="google" type="button">${GOOGLE_ICON}<span>Continue with Google</span></button>`
-    : `<button class="gui-btn auth-btn" data-variant="outline" type="button" disabled aria-describedby="google-note">${GOOGLE_ICON}<span>Continue with Google</span></button>
-<p class="gui-hint auth-note" id="google-note" data-testid="google-not-configured">Google sign-in isn't configured yet.</p>`;
+    ? `<button class="gui-btn" data-variant="outline" id="google" type="button">${GOOGLE_ICON}<span>Continue with Google</span></button>`
+    : `<button class="gui-btn" data-variant="outline" type="button" disabled aria-describedby="google-note">${GOOGLE_ICON}<span>Continue with Google</span></button>
+<p class="gui-hint" id="google-note" data-testid="google-not-configured">Google sign-in isn't configured yet.</p>`;
   const email = o.emailEnabled
-    ? `<form id="email-form" class="auth-form" novalidate>
+    ? `<form id="email-form" novalidate>
 <div class="gui-field"><label for="email">Email</label>
 <input class="gui-input" id="email" name="email" type="email" inputmode="email" autocomplete="email" autocapitalize="off" spellcheck="false" placeholder="you@example.com" required></div>
-<button class="gui-btn auth-btn" data-variant="primary" type="submit">Email me a sign-in link</button>
+<button class="gui-btn" data-variant="primary" type="submit">Email me a sign-in link</button>
 </form>
 <div id="sent" class="gui-callout" data-tone="success" hidden><strong>Check your email.</strong><p>If that address is allowed, a sign-in link is on its way. It expires in 10 minutes.</p><button class="gui-btn" data-variant="ghost" data-size="sm" type="button" id="again">Use a different email</button></div>`
-    : `<p class="gui-hint auth-note" data-testid="email-not-configured">Email sign-in isn't configured yet.</p>`;
+    : `<p class="gui-hint" data-testid="email-not-configured">Email sign-in isn't configured yet.</p>`;
   const body = `${authHead(heading, esc(brand.signInHint))}
 <div class="gui-callout" data-tone="danger" id="alert" role="alert"${hasText(err) ? "" : " hidden"}>${esc(err ?? "")}</div>
 ${google}
-<div class="auth-divider"><span>or</span></div>
+<p class="gui-hint">or</p>
 ${email}`;
   return layout(
     brand,
@@ -172,7 +171,7 @@ export interface LoginMethod {
   removable?: boolean | undefined;
 }
 
-const MAIL_ICON = `<svg class="gicon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="5" width="18" height="14" rx="3"/><path d="m4 7 8 6 8-6"/></svg>`;
+const MAIL_ICON = `<svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="5" width="18" height="14" rx="3"/><path d="m4 7 8 6 8-6"/></svg>`;
 
 function methodRow(m: LoginMethod) {
   const icon = m.kind === "google" ? GOOGLE_ICON : MAIL_ICON;
@@ -183,7 +182,7 @@ function methodRow(m: LoginMethod) {
     m.removable === true && hasText(m.email)
       ? `<span class="gui-row-end"><button class="gui-btn" data-variant="ghost" data-size="sm" type="button" data-remove="${esc(m.email)}">Remove</button></span>`
       : "";
-  return `<li class="gui-row auth-row">${icon}<span class="gui-row-text"><strong>${esc(main)}</strong>${sub ? `<span>${esc(sub)}</span>` : ""}</span>${remove}</li>`;
+  return `<li class="gui-row">${icon}<span class="gui-row-text"><strong>${esc(main)}</strong>${sub ? `<span>${esc(sub)}</span>` : ""}</span>${remove}</li>`;
 }
 
 export interface AccountPageOpts {
@@ -214,8 +213,8 @@ export function accountPage(
 <h2>Login methods</h2>
 <div class="gui-card" data-flush><ul class="gui-rows">${methods.map(methodRow).join("")}</ul></div>
 </section>
-<div class="gui-actions auth-actions"><button class="gui-btn" data-variant="primary" id="add-google" type="button">Add Google account</button><button class="gui-btn" data-variant="secondary" id="sign-out" type="button">Sign out</button></div>`
-    : `<div class="gui-actions auth-actions"><button class="gui-btn" data-variant="secondary" id="sign-out" type="button">Sign out</button></div>`;
+<div class="gui-actions"><button class="gui-btn" data-variant="primary" id="add-google" type="button">Add Google account</button><button class="gui-btn" data-variant="secondary" id="sign-out" type="button">Sign out</button></div>`
+    : `<div class="gui-actions"><button class="gui-btn" data-variant="secondary" id="sign-out" type="button">Sign out</button></div>`;
   const body = `<div class="gui-head"><h1>Account</h1><p>${esc(user.email)}</p></div>
 <div class="gui-stack">
 ${notice}${methods ? flash : ""}
@@ -234,7 +233,7 @@ export function messagePage(
   message: string,
   status?: number,
 ) {
-  const body = `${authHead(esc(title), esc(message))}${(status ?? 0) !== 0 ? `<p class="gui-hint auth-note">Error ${status}</p>` : ""}<div class="gui-actions auth-actions"><a class="gui-btn" data-variant="secondary" href="/">Back</a></div>`;
+  const body = `${authHead(esc(title), esc(message))}${(status ?? 0) !== 0 ? `<p class="gui-hint">Error ${status}</p>` : ""}<div class="gui-actions"><a class="gui-btn" data-variant="secondary" href="/">Back</a></div>`;
   return layout(brand, title, body);
 }
 

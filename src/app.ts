@@ -338,8 +338,7 @@ function buildApp(d: {
 }) {
   const { config, auth, pool, clients, audit } = d;
   const app = new Hono();
-  // Everything in public/ with a known type is served flat at /assets/<file>: the hand-written style.css and
-  // app.js plus the generated gui.css, fonts and favicon (scripts/build-ui.ts).
+  // Everything in public/ with a known type is served flat at /assets/<file>: app.js plus the generated gui.css, fonts and favicon (scripts/build-ui.ts).
   const assets: Record<string, { body: Buffer<ArrayBuffer>; type: string }> =
     {};
   for (const file of readdirSync(PUBLIC_DIR)) {
