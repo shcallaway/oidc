@@ -18,7 +18,7 @@
     "@better-auth/oauth-provider": "1.7.31",
     "@shcallaway/mcp-kit": "https://github.com/shcallaway/mcp-kit/releases/download/v0.12.0/shcallaway-mcp-kit-0.12.0.tgz",
     "better-auth": "1.7.31",
-    "hono": "^5.0.3",
+    "hono": "^5.0.5",
     "pg": "^8.23.1"
   },
   "devDependencies": {
